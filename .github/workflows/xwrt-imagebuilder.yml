@@ -1,0 +1,50 @@
+﻿name: X-WRT ImageBuilder pilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xwrt-imagebuilder-pilot
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Prepare build environment
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools rsync swig unzip zlib1g-dev file wget zstd libelf-dev device-tree-compiler qemu-utils xsltproc texinfo libtool automake autopoint pkg-config
+          df -h .
+      - name: Build pinned X-WRT standalone ImageBuilder
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 26.10_b202611201234 https://github.com/x-wrt/x-wrt.git source
+          cd source
+          test "$(git rev-parse HEAD)" = d4b3715763a01a5e3abfd6f23fd9513919e2bbc0
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          cp feeds/x/rom/lede/config.x86_64 .config
+          sed -i '/^CONFIG_IMAGEBUILDER=/d; /^# CONFIG_IMAGEBUILDER is not set/d; /^CONFIG_IB_STANDALONE=/d; /^# CONFIG_IB_STANDALONE is not set/d' .config
+          printf '\nCONFIG_IMAGEBUILDER=y\nCONFIG_IB_STANDALONE=y\n' >> .config
+          make defconfig
+          grep -qx CONFIG_IMAGEBUILDER=y .config
+          grep -qx CONFIG_IB_STANDALONE=y .config
+          mkdir -p .build_x
+          printf 'CONFIG_VERSION_NUMBER="26.10_b202611201234"\n' > .build_x/env
+          cp .config feeds/x/rom/lede/config.rustwrt-pilot
+          CFGS=config.rustwrt-pilot WORKFLOW=1 bash feeds/x/rom/lede/make.sh make -j2
+          mkdir -p ../output
+          find bin/targets/x86/64 -maxdepth 1 -name '*imagebuilder*.tar.zst' -exec cp {} ../output/ \;
+          cd ../output
+          test "$(find . -name '*.tar.zst' | wc -l)" -eq 1
+          sha256sum *.tar.zst > SHA256SUMS
+          du -h *
+      - name: Retain pilot for validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: xwrt-26.10-x86-64-imagebuilder-pilot
+          path: output/
+          if-no-files-found: error
+          retention-days: 3
