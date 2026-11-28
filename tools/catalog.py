@@ -38,7 +38,7 @@ def releases(html,n):
     for v in versions: selected.setdefault(v.rsplit(".",1)[0],v)
     return list(selected.values())[:n]
 def normalize(meta,source,version,target):
-    if meta.get("target")!=target or meta.get("version_number")!=version: raise ValueError("Profile metadata target/version mismatch")
+    if meta.get("target")!=target or meta.get("version_number")!=(version+"-SNAPSHOT" if source["id"]=="kwrt" else version): raise ValueError("Profile metadata target/version mismatch")
     rows=[]
     for pid,p in meta["profiles"].items():
         if not safe(pid): continue
@@ -51,15 +51,30 @@ def normalize(meta,source,version,target):
         rows.append({"id":pid,"target":target,"arch":meta.get("arch_packages",""),"title":" / ".join(t for t in titles if t) or pid,"aliases":p.get("supported_devices",[]),"images":images,"packages":sorted(set(x for x in meta.get("default_packages",[])+p.get("device_packages",[]) if safe(x)))})
     return rows
 def parallel(fn,items):
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex: return list(ex.map(fn,items))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex: return list(ex.map(fn,items))
 def build(source,version,limit=0):
     base=source["base"]+"/releases/"+version+"/targets/"
     families=dirs(get(base))
-    def sub(f): return [f+"/"+s for s in dirs(get(base+f+"/"))]
+    kwrt=source["id"]=="kwrt"
+    def sub(f):
+        try:return [f+"/"+s for s in dirs(get(base+f+"/"))]
+        except HTTPError as e:
+            if kwrt and e.code==404:return []
+            raise
     targets=[t for sublist in parallel(sub,families) for t in sublist]
     if limit: targets=targets[:limit]
     def profile(t):
-        try: return t,normalize(json.loads(get(base+t+"/profiles.json")),source,version,t)
+        try:
+            rows=normalize(json.loads(get(base+t+"/profiles.json")),source,version,t)
+            if kwrt:
+                try:
+                    sums=get(base+t+"/sha256sums")
+                    matches=re.findall(r"(?m)^([a-fA-F0-9]{64})\s+\*?(kwrt-imagebuilder-[A-Za-z0-9_.+-]+\.Linux-x86_64\.tar\.(?:zst|xz))\s*$",sums)
+                except HTTPError as e:
+                    if e.code!=404:raise
+                    matches=[]
+                for row in rows:row["buildable"]=len(matches)==1
+            return t,rows
         except HTTPError as e:
             if e.code==404: return t,None
             raise
@@ -72,7 +87,7 @@ def main():
     c=load_config(); a.output.mkdir(parents=True,exist_ok=True)
     manifest={"generatedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"sources":[],"sample":bool(a.limit_targets)}
     for s in c["sources"]:
-        vs=releases(get(s["base"]+"/releases/"),a.branches or c["stableBranches"])
+        vs=[s["release"]] if s["id"]=="kwrt" else releases(get(s["base"]+"/releases/"),a.branches or c["stableBranches"])
         if not vs: raise ValueError("No stable releases")
         entry={**s,"versions":[]}
         for v in vs:

@@ -32,7 +32,7 @@ def overlay_branding(overlay,source,version,target,profile,brand="RustWRT"):
 
 def branded_name(name):
     # Keep the version, target, layout and suffix exactly as generated.
-    for prefix in ("openwrt-","immortalwrt-"):
+    for prefix in ("openwrt-","immortalwrt-","kwrt-"):
         if name.startswith(prefix):return "rustwrt-"+name[len(prefix):]
     return name if name.startswith("rustwrt-") else "rustwrt-"+name
 

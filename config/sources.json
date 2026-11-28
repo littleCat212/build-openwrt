@@ -9,6 +9,12 @@
       "id": "immortalwrt",
       "name": "ImmortalWrt",
       "base": "https://downloads.immortalwrt.org"
+    },
+    {
+      "id": "kwrt",
+      "name": "Kwrt",
+      "base": "https://dl.openwrt.ai",
+      "release": "25.12"
     }
   ],
   "stableBranches": 2

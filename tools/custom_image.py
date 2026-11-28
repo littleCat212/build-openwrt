@@ -18,7 +18,7 @@ def phase(value):
 PKG=re.compile(r"-?[A-Za-z0-9][A-Za-z0-9_.+-]{0,95}\Z")
 def validate(source,version,target,profile,packages):
     sources={s["id"]:s for s in load_config()["sources"]}
-    if source not in sources or not VERSION.fullmatch(version) or len(target.split("/"))!=2 or not all(safe(x) for x in target.split("/")) or not safe(profile): raise ValueError("Invalid build target")
+    if source not in sources or not (version=="25.12" if source=="kwrt" else VERSION.fullmatch(version)) or len(target.split("/"))!=2 or not all(safe(x) for x in target.split("/")) or not safe(profile): raise ValueError("Invalid build target")
     names=packages.split()
     if len(names)>128 or any(not PKG.fullmatch(n) for n in names): raise ValueError("Invalid package list")
     return sources[source]["base"]+"/releases/"+version+"/targets/"+target+"/"," ".join(dict.fromkeys(names))
@@ -74,11 +74,11 @@ def main():
     for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken"):
         if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
     thirdparty=os.environ.get("FW_THIRDPARTY","")
-    if thirdparty not in ("","1"):raise ValueError("Invalid third-party feed selection")
+    if thirdparty not in ("","1") or (source=="kwrt" and thirdparty):raise ValueError("Invalid third-party feed selection")
     base,packages=validate(source,version,target,profile,packages)
     phase("source")
     metadata=json.loads(get(base+"profiles.json"))
-    if metadata.get("target")!=target or metadata.get("version_number")!=version or profile not in metadata["profiles"]: raise ValueError("Unknown upstream profile")
+    if metadata.get("target")!=target or metadata.get("version_number")!=(version+"-SNAPSHOT" if source=="kwrt" else version) or profile not in metadata["profiles"]: raise ValueError("Unknown upstream profile")
     defaults=metadata.get("default_packages",[])+metadata["profiles"][profile].get("device_packages",[])
     phase("validation")
     validate_target_settings(settings,source,target)
@@ -101,7 +101,7 @@ def main():
         staged=work/"output"
         overlay=work/"files"
         phase("feed")
-        feed=configure(folders[0],overlay,source,version,metadata["arch_packages"])
+        feed={} if source=="kwrt" else (configure(folders[0],overlay,source,version,metadata["arch_packages"]) or {})
         if thirdparty=="1":feed["thirdparty"]=configure(folders[0],overlay,source,version,metadata["arch_packages"],"thirdparty")
         phase("configuration")
         branding=overlay_branding(overlay,source,version,target,profile,settings.get("brandName","RustWRT"))
