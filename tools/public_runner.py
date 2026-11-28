@@ -2,6 +2,7 @@
 import hashlib,json,os,subprocess,sys,tempfile,zipfile
 from pathlib import Path
 from urllib.request import Request,urlopen
+from urllib.error import HTTPError
 BASE="https://rustwrt-firmware-selector.pages.dev/api/build-runner"
 ROOT=Path(__file__).resolve().parents[1]
 STATE=Path(os.environ["RUNNER_TEMP"])/"rustwrt-public-job"
@@ -9,7 +10,7 @@ CHUNK=16*1024*1024
 
 def api(action,id="",data=b"",index=None):
     url=BASE+"?action="+action+("&id="+id if id else "")+("&index="+str(index) if index is not None else "")
-    req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"],"Content-Type":"application/octet-stream"},method="POST")
+    req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"].strip(),"Content-Type":"application/octet-stream"},method="POST")
     with urlopen(req,timeout=120) as r:return json.load(r)
 
 def claim():
@@ -63,6 +64,9 @@ if __name__=="__main__":
         elif command=="container-build":container_build()
         elif command=="finish":finish(sys.argv[2]=="success");print("Build result recorded")
         else:raise ValueError()
-    except Exception:
+    except HTTPError as e:
+        print("Runner API HTTP status:",e.code,file=sys.stderr);sys.exit(1)
+    except Exception as e:
+        print("Runner operation error category:",type(e).__name__,file=sys.stderr)
         # Do not print exceptions, subprocess commands, payloads or remote responses.
         print("RustWRT runner operation failed",file=sys.stderr);sys.exit(1)
