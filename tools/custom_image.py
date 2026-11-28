@@ -9,6 +9,12 @@ from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization,validate_build_credentials
 
+PHASE="validation"
+
+def phase(value):
+    global PHASE
+    PHASE=value
+
 PKG=re.compile(r"-?[A-Za-z0-9][A-Za-z0-9_.+-]{0,95}\Z")
 def validate(source,version,target,profile,packages):
     sources={s["id"]:s for s in load_config()["sources"]}
@@ -70,12 +76,15 @@ def main():
     thirdparty=os.environ.get("FW_THIRDPARTY","")
     if thirdparty not in ("","1"):raise ValueError("Invalid third-party feed selection")
     base,packages=validate(source,version,target,profile,packages)
+    phase("source")
     metadata=json.loads(get(base+"profiles.json"))
     if metadata.get("target")!=target or metadata.get("version_number")!=version or profile not in metadata["profiles"]: raise ValueError("Unknown upstream profile")
     defaults=metadata.get("default_packages",[])+metadata["profiles"][profile].get("device_packages",[])
+    phase("validation")
     validate_target_settings(settings,source,target)
     resolved=validate_selection(profile_policy_defaults(defaults,source,version,target),packages)
     validate_feature_packages(settings,resolved)
+    phase("source")
     name,digest=builder(get(base+"sha256sums"))
     print("Validated:",source,version,target,profile,name,digest,flush=True)
     if a.dry_run:return
@@ -91,10 +100,13 @@ def main():
         if len(folders)!=1:raise ValueError("Unexpected ImageBuilder layout")
         staged=work/"output"
         overlay=work/"files"
+        phase("feed")
         feed=configure(folders[0],overlay,source,version,metadata["arch_packages"])
         if thirdparty=="1":feed["thirdparty"]=configure(folders[0],overlay,source,version,metadata["arch_packages"],"thirdparty")
+        phase("configuration")
         branding=overlay_branding(overlay,source,version,target,profile,settings.get("brandName","RustWRT"))
         overlay_customization(overlay,settings)
+        phase("packages")
         print("Checking complete package resolution with ImageBuilder manifest",flush=True)
         command=["make","manifest","PROFILE="+profile,"PACKAGES="+packages]
         if settings.get("webserver") in ("nginx","lighttpd"):
@@ -102,11 +114,18 @@ def main():
             print(manifest.stdout,flush=True);manifest.check_returncode()
             validate_webserver_manifest(settings["webserver"],manifest.stdout)
         else:subprocess.run(command,cwd=folders[0],check=True,timeout=1200)
+        phase("image")
         run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))
         if not staged.is_dir():raise ValueError("No ImageBuilder output directory")
+        phase("export")
         images=export_images(staged,a.output)
     result={"brand":branding["brand"],"branding":branding,"source":source,"version":version,"target":target,"profile":profile,"packageChanges":packages,"imagebuilder":{"name":name,"sha256":digest},"images":images}
     result["rustwrtFeed"]=feed
     result["customization"]={k:v for k,v in settings.items() if k not in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken")}
     (a.output/"build-manifest.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
-if __name__=="__main__":main()
+if __name__=="__main__":
+    try:main()
+    except subprocess.TimeoutExpired:
+        print("RUSTWRT_FAILURE:timeout",flush=True);raise
+    except Exception:
+        print("RUSTWRT_FAILURE:"+PHASE,flush=True);raise

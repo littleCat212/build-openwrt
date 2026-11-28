@@ -1,5 +1,5 @@
 """Public GitHub runner: fetch private job, build without credentials in logs, upload private ZIP."""
-import hashlib,json,os,subprocess,sys,tempfile,zipfile
+import hashlib,json,os,re,subprocess,sys,tempfile,zipfile
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -39,9 +39,24 @@ def build():
             if f.is_file() and not f.is_symlink():z.write(f,f.relative_to(STATE/"firmware"))
     if not 0<archive.stat().st_size<=32*CHUNK:raise ValueError("Archive exceeds configured limit")
 
+FAILURES={"validation","source","feed","configuration","packages","image","export","timeout","storage","setup","upload","unknown"}
+def failure_code(path):
+    # Never transmit or print the raw private build log. Only a fixed code is returned.
+    if not path.is_file():return "setup"
+    with path.open("rb") as f:
+        f.seek(max(0,path.stat().st_size-262144));tail=f.read().decode("utf8",errors="replace")
+    matches=re.findall(r"(?m)^RUSTWRT_FAILURE:([a-z]+)\s*$",tail)
+    code=matches[-1] if matches and matches[-1] in FAILURES else "unknown"
+    if code in ("image","packages") and re.search(r"(?i)(image (?:is )?too (?:big|large)|image size exceeds|no space left on device|not enough space|filesystem too large)",tail):return "storage"
+    return code
+
+def report_failure(id,code):
+    if code not in FAILURES:code="unknown"
+    api("fail",id,json.dumps({"code":code}).encode());print("Build failure category:",code,flush=True)
+
 def finish(success):
     job=json.loads((STATE/"job.json").read_text());id=job["id"]
-    if not success:api("fail",id);return
+    if not success:report_failure(id,failure_code(STATE/"build.log"));return
     path=STATE/"firmware.zip";h=hashlib.sha256();parts=0;size=0
     try:
         with path.open("rb") as f:
@@ -49,7 +64,7 @@ def finish(success):
                 api("part",id,data,parts);parts+=1;size+=len(data);h.update(data)
         api("finish",id,json.dumps({"parts":parts,"size":size,"sha256":h.hexdigest()}).encode())
     except Exception:
-        try:api("fail",id)
+        try:report_failure(id,"upload")
         except Exception:pass
         raise
 
