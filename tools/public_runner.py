@@ -10,7 +10,7 @@ CHUNK=16*1024*1024
 
 def api(action,id="",data=b"",index=None):
     url=BASE+"?action="+action+("&id="+id if id else "")+("&index="+str(index) if index is not None else "")
-    req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"].strip(),"Content-Type":"application/octet-stream"},method="POST")
+    req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"].strip(),"Content-Type":"application/octet-stream","User-Agent":"RustWRT-Public-Builder/1.0"},method="POST")
     with urlopen(req,timeout=120) as r:return json.load(r)
 
 def claim():
