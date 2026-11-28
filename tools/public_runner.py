@@ -1,5 +1,5 @@
-"""Public GitHub runner: fetch private job, build without credentials in logs, upload private ZIP."""
-import hashlib,json,os,re,subprocess,sys,tempfile,zipfile
+"""Public GitHub runner: fetch private job, build without credentials in logs, upload private files."""
+import hashlib,json,os,re,subprocess,sys,tempfile
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -8,8 +8,8 @@ ROOT=Path(__file__).resolve().parents[1]
 STATE=Path(os.environ["RUNNER_TEMP"])/"rustwrt-public-job"
 CHUNK=16*1024*1024
 
-def api(action,id="",data=b"",index=None):
-    url=BASE+"?action="+action+("&id="+id if id else "")+("&index="+str(index) if index is not None else "")
+def api(action,id="",data=b"",index=None,file=None):
+    url=BASE+"?action="+action+("&id="+id if id else "")+("&index="+str(index) if index is not None else "")+("&file="+str(file) if file is not None else "")
     req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"].strip(),"Content-Type":"application/octet-stream","User-Agent":"RustWRT-Public-Builder/1.0"},method="POST")
     with urlopen(req,timeout=120) as r:return json.load(r)
 
@@ -33,11 +33,12 @@ def build():
     command=["docker","run","--rm","--init","--user",f"{os.getuid()}:{os.getgid()}","--security-opt","no-new-privileges", "--mount",f"type=bind,src={ROOT},dst=/src,readonly", "--mount",f"type=bind,src={STATE/'job.json'},dst=/request/job.json,readonly", "--mount",f"type=bind,src={output},dst=/output", "--env","RUNNER_TEMP=/tmp", "rustwrt-builder:local","python3","/src/tools/public_runner.py","container-build"]
     with (STATE/"build.log").open("wb") as log:
         subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=3200)
-    archive=STATE/"firmware.zip"
-    with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_STORED) as z:
-        for f in sorted((STATE/"firmware").rglob("*")):
-            if f.is_file() and not f.is_symlink():z.write(f,f.relative_to(STATE/"firmware"))
-    if not 0<archive.stat().st_size<=32*CHUNK:raise ValueError("Archive exceeds configured limit")
+    files=output_files()
+    if not files or len(files)>128 or sum(f.stat().st_size for f in files)>32*CHUNK:raise ValueError("Output limit")
+
+def output_files():
+    return [f for f in sorted((STATE/"firmware").rglob("*")) if f.is_file() and not f.is_symlink() and f.stat().st_size>0]
+
 
 FAILURES={"validation","source","feed","configuration","packages","image","export","timeout","storage","setup","upload","unknown"}
 def failure_code(path):
@@ -57,12 +58,17 @@ def report_failure(id,code):
 def finish(success):
     job=json.loads((STATE/"job.json").read_text());id=job["id"]
     if not success:report_failure(id,failure_code(STATE/"build.log"));return
-    path=STATE/"firmware.zip";h=hashlib.sha256();parts=0;size=0
     try:
-        with path.open("rb") as f:
-            while data:=f.read(CHUNK):
-                api("part",id,data,parts);parts+=1;size+=len(data);h.update(data)
-        api("finish",id,json.dumps({"parts":parts,"size":size,"sha256":h.hexdigest()}).encode())
+        files=[]
+        for index,path in enumerate(output_files()):
+            h=hashlib.sha256();parts=0;size=0
+            with path.open("rb") as f:
+                while data:=f.read(CHUNK):
+                    api("file-part",id,data,parts,index);parts+=1;size+=len(data);h.update(data)
+            meta={"index":index,"name":path.name,"size":size,"sha256":h.hexdigest()}
+            api("file-finish",id,json.dumps(dict(meta,parts=parts)).encode(),file=index)
+            files.append(meta)
+        api("files-finish",id,json.dumps(files).encode())
     except Exception:
         try:report_failure(id,"upload")
         except Exception:pass
