@@ -19,14 +19,19 @@ def claim():
     f=STATE/"job.json";f.write_text(json.dumps(job),encoding="utf8");f.chmod(0o600)
     return True
 
-def build():
-    p=json.loads((STATE/"job.json").read_text())["payload"]
-    # Do not pass workflow environment, tokens, or runner credentials to ImageBuilder.
-    env={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","USER","LOGNAME","RUNNER_TEMP") if k in os.environ}
+def container_build():
+    p=json.loads(Path("/request/job.json").read_text())["payload"]
+    env={"PATH":os.environ["PATH"],"HOME":"/tmp","LANG":"C.UTF-8"}
     for k in ("source","version","target","profile","packages","settings","thirdparty"):env["FW_"+k.upper()]=p.get(k,"")
-    # No secret or untrusted package output reaches public Actions logs.
+    subprocess.run([sys.executable,str(ROOT/"tools/custom_image.py"),"--output","/output"],env=env,check=True,timeout=3100)
+
+def build():
+    output=STATE/"firmware";output.mkdir(mode=0o700)
+    # Isolate package execution from the GitHub runner and its secrets. The container
+    # receives only the current request and an empty output directory, not runner state.
+    command=["docker","run","--rm","--init","--user",f"{os.getuid()}:{os.getgid()}","--security-opt","no-new-privileges", "--mount",f"type=bind,src={ROOT},dst=/src,readonly", "--mount",f"type=bind,src={STATE/'job.json'},dst=/request/job.json,readonly", "--mount",f"type=bind,src={output},dst=/output", "--env","RUNNER_TEMP=/tmp", "rustwrt-builder:local","python3","/src/tools/public_runner.py","container-build"]
     with (STATE/"build.log").open("wb") as log:
-        subprocess.run([sys.executable,str(ROOT/"tools/custom_image.py"),"--output",str(STATE/"firmware")],env=env,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=3100)
+        subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=3200)
     archive=STATE/"firmware.zip"
     with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_STORED) as z:
         for f in sorted((STATE/"firmware").rglob("*")):
@@ -55,6 +60,7 @@ if __name__=="__main__":
             with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("claimed="+str(claimed).lower()+"\n")
             print("Build claimed" if claimed else "No queued job")
         elif command=="build":build();print("Firmware image generated")
+        elif command=="container-build":container_build()
         elif command=="finish":finish(sys.argv[2]=="success");print("Build result recorded")
         else:raise ValueError()
     except Exception:
