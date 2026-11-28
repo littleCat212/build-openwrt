@@ -1,0 +1,15 @@
+{
+  "sources": [
+    {
+      "id": "openwrt",
+      "name": "OpenWrt",
+      "base": "https://downloads.openwrt.org"
+    },
+    {
+      "id": "immortalwrt",
+      "name": "ImmortalWrt",
+      "base": "https://downloads.immortalwrt.org"
+    }
+  ],
+  "stableBranches": 2
+}

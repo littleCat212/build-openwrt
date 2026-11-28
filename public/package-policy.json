@@ -1,0 +1,3702 @@
+{
+  "protected": [
+    "kernel",
+    "base-files",
+    "busybox",
+    "libc",
+    "libgcc",
+    "procd",
+    "procd-ujail",
+    "ubus",
+    "ubusd",
+    "uci",
+    "netifd",
+    "fstools",
+    "mtd",
+    "firewall4",
+    "firewall",
+    "logd",
+    "ca-bundle",
+    "dropbear",
+    "urandom-seed",
+    "urngd",
+    "opkg",
+    "apk",
+    "libubox",
+    "wireless-regdb",
+    "fritz-caldata",
+    "layerscape-ppfe",
+    "nu801",
+    "swconfig",
+    "ubox",
+    "uboot-envtools",
+    "nvram",
+    "fitblk",
+    "fwtool",
+    "fit-check-sign",
+    "dumpimage",
+    "fdt-utils",
+    "fconfig",
+    "jboot-tools",
+    "kobs-ng",
+    "fritz-tffs",
+    "fritz-tffs-nand",
+    "omnia-eeprom",
+    "omnia-mcutool",
+    "dns320l-mcu",
+    "ravpower-mcu",
+    "realtek-poe",
+    "poe-controller",
+    "restool",
+    "airoha-pon-board-data",
+    "airoha-pond",
+    "airoha-ponctl",
+    "linux-atm",
+    "br2684ctl",
+    "ltq-adsl-app",
+    "ltq-vdsl-vr9-app",
+    "ltq-vdsl-vr11-app",
+    "soloscli",
+    "adb-enablemodem",
+    "uqmi",
+    "umbim",
+    "comgt-ncm",
+    "usb-modeswitch",
+    "block-mount",
+    "blockd",
+    "blkid",
+    "e2fsprogs",
+    "f2fs-tools",
+    "f2fsck",
+    "mkf2fs",
+    "ubi-utils",
+    "nand-utils",
+    "mmc-utils",
+    "yafut",
+    "nftables",
+    "nftables-json",
+    "iptables-nft",
+    "ip6tables-nft",
+    "ip-full",
+    "ip-tiny",
+    "ip-bridge",
+    "odhcp6c",
+    "ppp-mod-pppoe",
+    "ppp-mod-pppoa",
+    "hostapd-common",
+    "wifi-scripts",
+    "iw",
+    "iwinfo",
+    "wireless-tools",
+    "ucode",
+    "ucode-mod-fs",
+    "ucode-mod-uci",
+    "ucode-mod-ubus",
+    "ucode-mod-rtnl",
+    "ucode-mod-nl80211",
+    "ucode-mod-uloop",
+    "ucode-mod-log",
+    "ucode-mod-digest",
+    "jshn",
+    "jsonfilter",
+    "libblobmsg-json",
+    "libjson-c",
+    "libjson-script",
+    "libubus",
+    "libuci",
+    "libucode",
+    "libuclient",
+    "rpcd",
+    "rpcd-mod-file",
+    "rpcd-mod-ucode",
+    "rpcd-mod-iwinfo",
+    "getrandom",
+    "uclient-fetch",
+    "openwrt-keyring",
+    "usign",
+    "ucert",
+    "ca-certificates",
+    "base-config-setting",
+    "base-config-setting-ext4fs",
+    "bcm27xx-utils",
+    "autocore",
+    "procd-seccomp",
+    "poemgr",
+    "pcat-mgr",
+    "otrx",
+    "oseama",
+    "osafeloader",
+    "bcm4908img",
+    "uencrypt-mbedtls",
+    "uencrypt-openssl",
+    "partx-utils",
+    "losetup",
+    "mdadm",
+    "blockdev",
+    "flashrom",
+    "wpan-tools",
+    "usbgadget-acm",
+    "dcb",
+    "ltq-dsl-base",
+    "wwan",
+    "natflow-boot"
+  ],
+  "groups": [
+    {
+      "id": "dns",
+      "label": "DNS / DHCP service",
+      "members": [
+        "dnsmasq",
+        "dnsmasq-full",
+        "dnsmasq-dhcpv6"
+      ]
+    },
+    {
+      "id": "dhcpv6",
+      "label": "IPv6 DHCP service",
+      "members": [
+        "odhcpd",
+        "odhcpd-ipv6only"
+      ]
+    },
+    {
+      "id": "apk",
+      "label": "APK package manager",
+      "members": [
+        "apk-mbedtls",
+        "apk-openssl"
+      ]
+    },
+    {
+      "id": "http-tls",
+      "label": "TLS transport",
+      "members": [
+        "libustream-mbedtls",
+        "libustream-openssl",
+        "libustream-wolfssl"
+      ]
+    },
+    {
+      "id": "wifi",
+      "label": "Wi-Fi authentication",
+      "members": [
+        "wpad",
+        "wpad-basic",
+        "wpad-mini",
+        "wpad-basic-mbedtls",
+        "wpad-basic-openssl",
+        "wpad-basic-wolfssl",
+        "wpad-mbedtls",
+        "wpad-openssl",
+        "wpad-wolfssl",
+        "wpad-mesh-mbedtls",
+        "wpad-mesh-openssl",
+        "wpad-mesh-wolfssl"
+      ]
+    },
+    {
+      "id": "ethernet-control",
+      "label": "Ethernet configuration utility",
+      "members": [
+        "ethtool",
+        "ethtool-full"
+      ]
+    }
+  ],
+  "requires": {
+    "luci-app-warp": [
+      "warp",
+      "luci-base",
+      "rpcd",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-uci",
+      "ucode-mod-ubus",
+      "wireguard-tools",
+      "uci"
+    ],
+    "luci-i18n-warp-vi": [
+      "luci-app-warp",
+      "luci-i18n-base-vi"
+    ],
+    "luci-app-sponsorblocktv": [
+      "luci-base",
+      "sponsorblocktv",
+      "flock"
+    ],
+    "luci-i18n-sponsorblocktv-vi": [
+      "luci-app-sponsorblocktv"
+    ],
+    "ppp-mod-pppoe": [
+      "ppp",
+      "kmod-pppoe"
+    ],
+    "warp": [
+      "ucode",
+      "ucode-mod-fs",
+      "coreutils-stat",
+      "netifd",
+      "wireguard-tools",
+      "kmod-wireguard",
+      "ip-full",
+      "jshn",
+      "flock",
+      "curl",
+      "ca-bundle"
+    ],
+    "sponsorblocktv": [
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-ubus",
+      "ca-bundle",
+      "ucode-mod-uloop",
+      "ucode-mod-uclient",
+      "ucode-mod-socket",
+      "ucode-mod-struct",
+      "ucode-mod-digest",
+      "python3",
+      "python3-zeroconf",
+      "python3-requests",
+      "python3-urllib3",
+      "python3-certifi",
+      "python3-idna",
+      "python3-chardet"
+    ],
+    "ppp-mod-pppoa": [
+      "ppp",
+      "linux-atm",
+      "kmod-pppoa"
+    ],
+    "luci": [
+      "luci-light",
+      "luci-app-package-manager"
+    ],
+    "luci-light": [
+      "luci-mod-admin-full",
+      "luci-theme-bootstrap",
+      "luci-app-firewall",
+      "luci-proto-ppp",
+      "rpcd-mod-rrdns",
+      "uhttpd",
+      "uhttpd-mod-ubus"
+    ],
+    "luci-ssl": [
+      "luci-light",
+      "luci-app-package-manager"
+    ],
+    "luci-mod-admin-full": [
+      "luci-base",
+      "luci-mod-network",
+      "luci-mod-system",
+      "luci-mod-status"
+    ],
+    "luci-mod-network": [
+      "luci-base"
+    ],
+    "luci-mod-system": [
+      "luci-base"
+    ],
+    "luci-mod-status": [
+      "luci-base"
+    ],
+    "luci-base": [
+      "rpcd",
+      "rpcd-mod-file",
+      "rpcd-mod-luci",
+      "rpcd-mod-ucode",
+      "cgi-io",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-log",
+      "ucode-mod-uci",
+      "ucode-mod-ubus",
+      "ucode-mod-math",
+      "ucode-mod-html",
+      "liblucihttp-ucode"
+    ],
+    "firewall4": [
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-ubus",
+      "ucode-mod-uci",
+      "nftables-json",
+      "kmod-nft-core",
+      "kmod-nft-fib",
+      "kmod-nft-nat",
+      "kmod-nft-offload"
+    ],
+    "wifi-scripts": [
+      "ucode",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uci"
+    ],
+    "base-files": [
+      "busybox",
+      "fstools",
+      "fwtool",
+      "jsonfilter",
+      "libc",
+      "netifd",
+      "openwrt-keyring",
+      "procd",
+      "usign"
+    ],
+    "procd": [
+      "jshn",
+      "libblobmsg-json",
+      "libjson-c",
+      "libjson-script",
+      "libubox",
+      "libubus",
+      "libudebug",
+      "ubox",
+      "ubus",
+      "ubusd"
+    ],
+    "procd-ujail": [
+      "libblobmsg-json",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "procd-seccomp": [
+      "libblobmsg-json",
+      "libubox"
+    ],
+    "netifd": [
+      "jshn",
+      "libnl-tiny",
+      "libubox",
+      "libubus",
+      "libuci",
+      "libudebug",
+      "ubus",
+      "ubusd",
+      "ucode",
+      "ucode-mod-fs"
+    ],
+    "fstools": [
+      "ubox"
+    ],
+    "ubus": [
+      "libblobmsg-json",
+      "libubus",
+      "ubusd"
+    ],
+    "ubusd": [
+      "libblobmsg-json",
+      "libubox"
+    ],
+    "uci": [
+      "libuci"
+    ],
+    "jshn": [
+      "libblobmsg-json",
+      "libjson-c",
+      "libubox"
+    ],
+    "jsonfilter": [
+      "libjson-c",
+      "libubox"
+    ],
+    "libblobmsg-json": [
+      "libjson-c",
+      "libubox"
+    ],
+    "libjson-script": [
+      "libubox"
+    ],
+    "libubus": [
+      "libubox"
+    ],
+    "libudebug": [
+      "libubox",
+      "libubus"
+    ],
+    "libucode": [
+      "libjson-c"
+    ],
+    "libuclient": [
+      "libubox"
+    ],
+    "ucode": [
+      "libucode"
+    ],
+    "ucode-mod-fs": [
+      "ucode"
+    ],
+    "ucode-mod-ubus": [
+      "libblobmsg-json",
+      "libubus",
+      "ucode"
+    ],
+    "ucode-mod-uci": [
+      "libuci",
+      "ucode"
+    ],
+    "ucode-mod-uloop": [
+      "libubox",
+      "ucode"
+    ],
+    "uclient-fetch": [
+      "libuclient"
+    ],
+    "nftables-json": [
+      "jansson",
+      "libnftnl",
+      "kmod-nft-core"
+    ],
+    "libnftnl": [
+      "libmnl"
+    ],
+    "odhcp6c": [
+      "libubox"
+    ],
+    "block-mount": [
+      "libblobmsg-json",
+      "libjson-c",
+      "libubox",
+      "libuci",
+      "ubox"
+    ],
+    "rpcd": [
+      "libblobmsg-json",
+      "libjson-c",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "rpcd-mod-file": [
+      "libubox",
+      "libubus",
+      "rpcd"
+    ],
+    "rpcd-mod-ucode": [
+      "libubox",
+      "libubus",
+      "libucode",
+      "rpcd"
+    ],
+    "rpcd-mod-iwinfo": [
+      "libiwinfo",
+      "libubox",
+      "libubus",
+      "rpcd"
+    ],
+    "e2fsprogs": [
+      "libe2p",
+      "libext2fs",
+      "libuuid"
+    ],
+    "libext2fs": [
+      "libblkid",
+      "libcomerr",
+      "libss",
+      "libuuid"
+    ],
+    "libe2p": [
+      "libuuid"
+    ],
+    "libblkid": [
+      "libuuid"
+    ],
+    "libcomerr": [
+      "libuuid"
+    ],
+    "libss": [
+      "libcomerr"
+    ],
+    "libuuid": [
+      "librt"
+    ],
+    "libsmartcols": [
+      "librt"
+    ],
+    "f2fs-tools": [
+      "f2fsck",
+      "libf2fs",
+      "mkf2fs"
+    ],
+    "f2fsck": [
+      "libf2fs"
+    ],
+    "mkf2fs": [
+      "libf2fs"
+    ],
+    "libf2fs": [
+      "libuuid"
+    ],
+    "partx-utils": [
+      "libblkid",
+      "libsmartcols"
+    ],
+    "losetup": [
+      "libsmartcols"
+    ],
+    "mdadm": [
+      "kmod-md-mod",
+      "kmod-md-raid0",
+      "kmod-md-raid1",
+      "kmod-md-raid10",
+      "libpthread"
+    ],
+    "uqmi": [
+      "wwan",
+      "libblobmsg-json",
+      "libubox",
+      "kmod-usb-net",
+      "kmod-usb-net-qmi-wwan"
+    ],
+    "umbim": [
+      "wwan",
+      "libubox",
+      "kmod-usb-net",
+      "kmod-usb-net-cdc-mbim"
+    ],
+    "comgt-ncm": [
+      "comgt"
+    ],
+    "comgt": [
+      "chat"
+    ],
+    "adb-enablemodem": [
+      "adb"
+    ],
+    "ppp": [
+      "kmod-ppp"
+    ],
+    "base-config-setting": [
+      "busybox",
+      "base-files",
+      "jsonfilter"
+    ],
+    "natflow-boot": [
+      "kmod-natflow"
+    ],
+    "poemgr": [
+      "libjson-c",
+      "libuci"
+    ],
+    "opkg": [
+      "libpthread",
+      "libubox",
+      "uclient-fetch"
+    ],
+    "apk-mbedtls": [
+      "zlib"
+    ],
+    "apk-openssl": [
+      "zlib"
+    ],
+    "odhcpd": [
+      "libjson-c",
+      "libnl-tiny",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "odhcpd-ipv6only": [
+      "libjson-c",
+      "libnl-tiny",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "wpad": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mini": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic-mbedtls": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic-openssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic-wolfssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mbedtls": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-openssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-wolfssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mesh-mbedtls": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mesh-openssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mesh-wolfssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "luci-nginx": [
+      "luci-mod-admin-full",
+      "luci-theme-bootstrap",
+      "luci-app-firewall",
+      "luci-app-package-manager",
+      "luci-proto-ppp",
+      "rpcd-mod-rrdns",
+      "nginx-ssl",
+      "nginx-mod-luci"
+    ],
+    "luci-ssl-nginx": [
+      "luci-nginx"
+    ],
+    "nginx-mod-luci": [
+      "nginx-ssl",
+      "nginx-mod-ubus",
+      "uwsgi",
+      "uwsgi-luci-support"
+    ],
+    "uwsgi-luci-support": [
+      "uwsgi",
+      "uwsgi-cgi-plugin",
+      "uwsgi-syslog-plugin"
+    ],
+    "luci-ssl-openssl": [
+      "luci-light",
+      "luci-app-package-manager"
+    ],
+    "lighttpd-mod-cgi": [
+      "lighttpd"
+    ],
+    "lighttpd-mod-access": [
+      "lighttpd"
+    ],
+    "luci-app-uhttpd": [
+      "uhttpd"
+    ]
+  },
+  "conflicts": [
+    [
+      "luci-app-sponsorblocktv",
+      "luci-app-sponsorblock"
+    ],
+    [
+      "luci-app-sponsorblocktv",
+      "luci-app-isponsorblocktv"
+    ],
+    [
+      "sponsorblocktv",
+      "sponsorblock"
+    ],
+    [
+      "sponsorblocktv",
+      "isponsorblocktv"
+    ]
+  ],
+  "protectedPatterns": [
+    "^kmod-",
+    "(?:^|-)(?:firmware|microcode)(?:-|$)",
+    "(?:^|-)fw(?:-|$)",
+    "^ath[0-9]+k-board-",
+    "^ipq-wifi-",
+    "^(?:brcmfmac|cypress|murata)-nvram-",
+    "^broadcom-[a-zA-Z0-9-]+-sprom$",
+    "^intel-microcode$",
+    "^amd64-microcode$",
+    "^grub2(?:-|$)",
+    "^apboot-",
+    "^zyxel-bootconfig(?:-|$)",
+    "^base-settings-xwrt-",
+    "^lte-modem-",
+    "^mipi-dbi-",
+    "^u-boot-",
+    "(?:^|-)eeprom(?:-|$)"
+  ],
+  "luciPolicy": {
+    "collections": [
+      "luci",
+      "luci-light",
+      "luci-ssl",
+      "luci-ssl-openssl",
+      "luci-nginx",
+      "luci-ssl-nginx"
+    ],
+    "core": [
+      "luci-base",
+      "luci-mod-admin-full",
+      "luci-mod-network",
+      "luci-mod-system",
+      "luci-mod-status",
+      "luci-lib-base",
+      "luci-lib-ip",
+      "luci-lib-jsonc",
+      "luci-lib-nixio",
+      "luci-lib-uqr",
+      "luci-lua-runtime",
+      "rpcd-mod-luci",
+      "rpcd-mod-rrdns",
+      "cgi-io",
+      "liblucihttp",
+      "liblucihttp-ucode",
+      "liblucihttp-lua",
+      "ucode-mod-html",
+      "ucode-mod-math"
+    ],
+    "web": [
+      "uhttpd",
+      "uhttpd-mod-ubus",
+      "uhttpd-mod-ucode",
+      "nginx",
+      "nginx-ssl",
+      "nginx-mod-luci",
+      "nginx-mod-ubus",
+      "nginx-ssl-util",
+      "uwsgi",
+      "uwsgi-cgi-plugin",
+      "uwsgi-luci-support",
+      "uwsgi-syslog-plugin",
+      "px5g-mbedtls",
+      "px5g-wolfssl",
+      "lighttpd",
+      "px5g-openssl",
+      "lighttpd-mod-cgi",
+      "lighttpd-mod-access",
+      "lighttpd-mod-proxy",
+      "uhttpd-mod-lua",
+      "luci-app-uhttpd"
+    ],
+    "switchableCollections": [
+      "luci",
+      "luci-light"
+    ],
+    "backends": {
+      "uhttpd": [
+        "luci",
+        "luci-light",
+        "luci-ssl",
+        "luci-ssl-openssl",
+        "uhttpd",
+        "uhttpd-mod-ubus",
+        "uhttpd-mod-ucode",
+        "px5g-mbedtls",
+        "px5g-wolfssl",
+        "px5g-openssl",
+        "uhttpd-mod-lua",
+        "luci-app-uhttpd"
+      ],
+      "nginx": [
+        "luci-nginx",
+        "luci-ssl-nginx",
+        "nginx",
+        "nginx-ssl",
+        "nginx-mod-luci",
+        "nginx-mod-ubus",
+        "nginx-ssl-util",
+        "uwsgi",
+        "uwsgi-cgi-plugin",
+        "uwsgi-luci-support",
+        "uwsgi-syslog-plugin"
+      ],
+      "lighttpd": [
+        "lighttpd",
+        "lighttpd-mod-cgi",
+        "lighttpd-mod-access",
+        "lighttpd-mod-proxy"
+      ]
+    },
+    "directLighttpd": [
+      "lighttpd",
+      "lighttpd-mod-cgi",
+      "lighttpd-mod-access",
+      "luci-base",
+      "luci-mod-admin-full",
+      "luci-theme-bootstrap",
+      "luci-app-firewall",
+      "luci-app-package-manager",
+      "luci-proto-ppp",
+      "luci-proto-ipv6",
+      "rpcd-mod-rrdns"
+    ]
+  },
+  "systemRequires": {
+    "base-files": [
+      "busybox",
+      "fstools",
+      "fwtool",
+      "jsonfilter",
+      "libc",
+      "netifd",
+      "openwrt-keyring",
+      "procd",
+      "usign"
+    ],
+    "procd": [
+      "jshn",
+      "libblobmsg-json",
+      "libjson-c",
+      "libjson-script",
+      "libubox",
+      "libubus",
+      "libudebug",
+      "ubox",
+      "ubus",
+      "ubusd"
+    ],
+    "procd-ujail": [
+      "libblobmsg-json",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "procd-seccomp": [
+      "libblobmsg-json",
+      "libubox"
+    ],
+    "netifd": [
+      "jshn",
+      "libnl-tiny",
+      "libubox",
+      "libubus",
+      "libuci",
+      "libudebug",
+      "ubus",
+      "ubusd",
+      "ucode",
+      "ucode-mod-fs"
+    ],
+    "fstools": [
+      "ubox"
+    ],
+    "ubus": [
+      "libblobmsg-json",
+      "libubus",
+      "ubusd"
+    ],
+    "ubusd": [
+      "libblobmsg-json",
+      "libubox"
+    ],
+    "uci": [
+      "libuci"
+    ],
+    "jshn": [
+      "libblobmsg-json",
+      "libjson-c",
+      "libubox"
+    ],
+    "jsonfilter": [
+      "libjson-c",
+      "libubox"
+    ],
+    "libblobmsg-json": [
+      "libjson-c",
+      "libubox"
+    ],
+    "libjson-script": [
+      "libubox"
+    ],
+    "libubus": [
+      "libubox"
+    ],
+    "libudebug": [
+      "libubox",
+      "libubus"
+    ],
+    "libucode": [
+      "libjson-c"
+    ],
+    "libuclient": [
+      "libubox"
+    ],
+    "ucode": [
+      "libucode"
+    ],
+    "ucode-mod-fs": [
+      "ucode"
+    ],
+    "ucode-mod-ubus": [
+      "libblobmsg-json",
+      "libubus",
+      "ucode"
+    ],
+    "ucode-mod-uci": [
+      "libuci",
+      "ucode"
+    ],
+    "ucode-mod-uloop": [
+      "libubox",
+      "ucode"
+    ],
+    "uclient-fetch": [
+      "libuclient"
+    ],
+    "firewall4": [
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-ubus",
+      "ucode-mod-uci",
+      "nftables-json",
+      "kmod-nft-core",
+      "kmod-nft-fib",
+      "kmod-nft-nat",
+      "kmod-nft-offload"
+    ],
+    "nftables-json": [
+      "jansson",
+      "libnftnl",
+      "kmod-nft-core"
+    ],
+    "libnftnl": [
+      "libmnl"
+    ],
+    "odhcp6c": [
+      "libubox"
+    ],
+    "block-mount": [
+      "libblobmsg-json",
+      "libjson-c",
+      "libubox",
+      "libuci",
+      "ubox"
+    ],
+    "rpcd": [
+      "libblobmsg-json",
+      "libjson-c",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "rpcd-mod-file": [
+      "libubox",
+      "libubus",
+      "rpcd"
+    ],
+    "rpcd-mod-ucode": [
+      "libubox",
+      "libubus",
+      "libucode",
+      "rpcd"
+    ],
+    "rpcd-mod-iwinfo": [
+      "libiwinfo",
+      "libubox",
+      "libubus",
+      "rpcd"
+    ],
+    "e2fsprogs": [
+      "libe2p",
+      "libext2fs",
+      "libuuid"
+    ],
+    "libext2fs": [
+      "libblkid",
+      "libcomerr",
+      "libss",
+      "libuuid"
+    ],
+    "libe2p": [
+      "libuuid"
+    ],
+    "libblkid": [
+      "libuuid"
+    ],
+    "libcomerr": [
+      "libuuid"
+    ],
+    "libss": [
+      "libcomerr"
+    ],
+    "libuuid": [
+      "librt"
+    ],
+    "libsmartcols": [
+      "librt"
+    ],
+    "f2fs-tools": [
+      "f2fsck",
+      "libf2fs",
+      "mkf2fs"
+    ],
+    "f2fsck": [
+      "libf2fs"
+    ],
+    "mkf2fs": [
+      "libf2fs"
+    ],
+    "libf2fs": [
+      "libuuid"
+    ],
+    "partx-utils": [
+      "libblkid",
+      "libsmartcols"
+    ],
+    "losetup": [
+      "libsmartcols"
+    ],
+    "mdadm": [
+      "kmod-md-mod",
+      "kmod-md-raid0",
+      "kmod-md-raid1",
+      "kmod-md-raid10",
+      "libpthread"
+    ],
+    "uqmi": [
+      "wwan",
+      "libblobmsg-json",
+      "libubox",
+      "kmod-usb-net",
+      "kmod-usb-net-qmi-wwan"
+    ],
+    "umbim": [
+      "wwan",
+      "libubox",
+      "kmod-usb-net",
+      "kmod-usb-net-cdc-mbim"
+    ],
+    "comgt-ncm": [
+      "comgt"
+    ],
+    "comgt": [
+      "chat"
+    ],
+    "adb-enablemodem": [
+      "adb"
+    ],
+    "ppp-mod-pppoe": [
+      "ppp",
+      "kmod-pppoe"
+    ],
+    "ppp-mod-pppoa": [
+      "ppp",
+      "linux-atm",
+      "kmod-pppoa"
+    ],
+    "ppp": [
+      "kmod-ppp"
+    ],
+    "base-config-setting": [
+      "busybox",
+      "base-files",
+      "jsonfilter"
+    ],
+    "natflow-boot": [
+      "kmod-natflow"
+    ],
+    "poemgr": [
+      "libjson-c",
+      "libuci"
+    ],
+    "opkg": [
+      "libpthread",
+      "libubox",
+      "uclient-fetch"
+    ],
+    "apk-mbedtls": [
+      "zlib"
+    ],
+    "apk-openssl": [
+      "zlib"
+    ],
+    "wifi-scripts": [
+      "ucode",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uci"
+    ],
+    "odhcpd": [
+      "libjson-c",
+      "libnl-tiny",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "odhcpd-ipv6only": [
+      "libjson-c",
+      "libnl-tiny",
+      "libubox",
+      "libubus",
+      "libuci"
+    ],
+    "wpad": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mini": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic-mbedtls": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic-openssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-basic-wolfssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mbedtls": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-openssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-wolfssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mesh-mbedtls": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mesh-openssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ],
+    "wpad-mesh-wolfssl": [
+      "hostapd-common",
+      "ucode",
+      "ucode-mod-fs",
+      "ucode-mod-nl80211",
+      "ucode-mod-rtnl",
+      "ucode-mod-ubus",
+      "ucode-mod-uloop",
+      "libnl-tiny",
+      "libubus",
+      "libblobmsg-json",
+      "libudebug"
+    ]
+  },
+  "abiAliases": {
+    "libubox20240329": "libubox",
+    "libubox20260213": "libubox",
+    "libubus20250102": "libubus",
+    "libubus20251202": "libubus",
+    "libblobmsg-json20240329": "libblobmsg-json",
+    "libblobmsg-json20260213": "libblobmsg-json",
+    "libjson-script20240329": "libjson-script",
+    "libjson-script20260213": "libjson-script",
+    "libjson-c5": "libjson-c",
+    "libuci20250120": "libuci",
+    "libucode20230711": "libucode",
+    "libuclient20201210": "libuclient",
+    "libnl-tiny1": "libnl-tiny",
+    "libnftnl11": "libnftnl",
+    "libmnl0": "libmnl",
+    "jansson4": "jansson",
+    "libgcc1": "libgcc",
+    "libuuid1": "libuuid",
+    "libf2fs6": "libf2fs",
+    "libblkid1": "libblkid",
+    "libcomerr0": "libcomerr",
+    "libe2p2": "libe2p",
+    "libss2": "libss",
+    "libext2fs2": "libext2fs",
+    "libsmartcols1": "libsmartcols",
+    "libustream-mbedtls20201210": "libustream-mbedtls",
+    "libustream-openssl20201210": "libustream-openssl",
+    "libustream-wolfssl20201210": "libustream-wolfssl",
+    "libiwinfo20230701": "libiwinfo"
+  },
+  "targetRequires": {
+    "immortalwrt/24.10.7/apm821xx/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/apm821xx/sata": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/armsr/armv7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/armsr/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/at91/sam9x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/at91/sama5": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/at91/sama7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ath79/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/ath79/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ath79/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ath79/tiny": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm27xx/bcm2708": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm27xx/bcm2709": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm27xx/bcm2710": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm27xx/bcm2711": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm27xx/bcm2712": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm47xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm47xx/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm47xx/mips74k": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm4908/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/bcm53xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/bmips/bcm6318": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bmips/bcm63268": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/bmips/bcm6328": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/bmips/bcm6358": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/bmips/bcm6362": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/bmips/bcm6368": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/gemini/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/imx/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/imx/cortexa7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/imx/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ipq40xx/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/ipq40xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ipq40xx/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ipq806x/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/ipq806x/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ixp4xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/kirkwood/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/lantiq/xrx200": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/lantiq/xrx200_legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/lantiq/xway": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/layerscape/armv7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/layerscape/armv8_64b": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/loongarch64/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/mediatek/filogic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mediatek/mt7622": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mediatek/mt7623": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mediatek/mt7629": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mpc85xx/p1010": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mpc85xx/p1020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mpc85xx/p2020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mvebu/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mvebu/cortexa72": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mvebu/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/mxs/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/octeon/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/omap/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/pistachio/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/qualcommax/ipq807x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ramips/mt7620": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/ramips/mt7621": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/24.10.7/ramips/mt76x8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/ramips/rt305x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/ramips/rt3883": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/realtek/rtl838x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/realtek/rtl839x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/realtek/rtl930x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/rockchip/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/stm32/stm32mp1": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/sunxi/cortexa53": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/sunxi/cortexa7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/sunxi/cortexa8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/tegra/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/x86/64": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/x86/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/x86/geode": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/x86/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/24.10.7/zynq/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/apm821xx/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/apm821xx/sata": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/armsr/armv7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/armsr/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/at91/sam9x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/at91/sama5": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/at91/sama7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ath79/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/ath79/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ath79/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ath79/tiny": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm27xx/bcm2708": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm27xx/bcm2709": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm27xx/bcm2710": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm27xx/bcm2711": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm27xx/bcm2712": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm47xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm47xx/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm47xx/mips74k": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm4908/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/bcm53xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/bmips/bcm6318": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bmips/bcm63268": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/bmips/bcm6328": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/bmips/bcm6358": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/bmips/bcm6362": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/bmips/bcm6368": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/gemini/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/imx/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/imx/cortexa7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/imx/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ipq40xx/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/ipq40xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ipq40xx/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ipq806x/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/ipq806x/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ixp4xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/kirkwood/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/lantiq/xrx200": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/lantiq/xway": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/layerscape/armv7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/layerscape/armv8_64b": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/loongarch64/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/mediatek/filogic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mediatek/mt7622": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mediatek/mt7623": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mediatek/mt7629": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/microchipsw/lan969x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/mpc85xx/p1010": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mpc85xx/p1020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mpc85xx/p2020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mvebu/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mvebu/cortexa72": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mvebu/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/mxs/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/octeon/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/omap/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/pistachio/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/qualcommax/ipq50xx": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/qualcommax/ipq60xx": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/qualcommax/ipq807x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ramips/mt7620": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/ramips/mt7621": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/ramips/mt76x8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/ramips/rt305x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/ramips/rt3883": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/realtek/rtl838x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/realtek/rtl839x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/realtek/rtl930x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/realtek/rtl930x_nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/realtek/rtl931x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/realtek/rtl931x_nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/rockchip/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/siflower/sf21": {
+      "base-files": [
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "immortalwrt/25.12.2/stm32/stm32mp1": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/sunxi/arm926ejs": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/sunxi/cortexa53": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/sunxi/cortexa7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/sunxi/cortexa8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/tegra/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/x86/64": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/x86/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/x86/geode": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/x86/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "immortalwrt/25.12.2/zynq/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/apm821xx/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/apm821xx/sata": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/armsr/armv7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/armsr/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/at91/sam9x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/at91/sama5": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/at91/sama7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ath79/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/ath79/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ath79/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ath79/tiny": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm27xx/bcm2708": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm27xx/bcm2709": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm27xx/bcm2710": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm27xx/bcm2711": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm27xx/bcm2712": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm47xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm47xx/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm47xx/mips74k": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bcm4908/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/bcm53xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/bmips/bcm6318": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bmips/bcm63268": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/bmips/bcm6328": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/bmips/bcm6358": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/bmips/bcm6362": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/bmips/bcm6368": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/gemini/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/imx/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/imx/cortexa7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/imx/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ipq40xx/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/ipq40xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ipq40xx/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ipq806x/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/ipq806x/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ixp4xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/kirkwood/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/lantiq/xrx200": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/lantiq/xrx200_legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/lantiq/xway": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/layerscape/armv7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/layerscape/armv8_64b": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/loongarch64/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/mediatek/filogic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mediatek/mt7622": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mediatek/mt7623": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mediatek/mt7629": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mpc85xx/p1010": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mpc85xx/p1020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mpc85xx/p2020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mvebu/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mvebu/cortexa72": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mvebu/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/mxs/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/octeon/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/omap/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/pistachio/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/qualcommax/ipq807x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ramips/mt7620": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/ramips/mt7621": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/24.10.8/ramips/mt76x8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/ramips/rt305x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/ramips/rt3883": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/realtek/rtl838x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/realtek/rtl839x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/realtek/rtl930x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/rockchip/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/stm32/stm32mp1": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/sunxi/cortexa53": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/sunxi/cortexa7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/sunxi/cortexa8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/tegra/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/x86/64": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/x86/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/x86/geode": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/x86/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/24.10.8/zynq/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/apm821xx/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/apm821xx/sata": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/armsr/armv7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/armsr/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/at91/sam9x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/at91/sama5": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/at91/sama7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ath79/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/ath79/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ath79/nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ath79/tiny": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm27xx/bcm2708": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm27xx/bcm2709": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm27xx/bcm2710": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm27xx/bcm2711": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm27xx/bcm2712": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm47xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm47xx/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm47xx/mips74k": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bcm4908/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/bcm53xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/bmips/bcm6318": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bmips/bcm63268": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/bmips/bcm6328": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/bmips/bcm6358": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/bmips/bcm6362": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/bmips/bcm6368": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/gemini/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/imx/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/imx/cortexa7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/imx/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ipq40xx/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/ipq40xx/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ipq40xx/mikrotik": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ipq806x/chromium": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/ipq806x/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ixp4xx/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/kirkwood/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/lantiq/xrx200": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/lantiq/xrx200_legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/lantiq/xway": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/layerscape/armv7": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/layerscape/armv8_64b": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/loongarch64/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/mediatek/filogic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mediatek/mt7622": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mediatek/mt7623": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mediatek/mt7629": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/microchipsw/lan969x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/mpc85xx/p1010": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mpc85xx/p1020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mpc85xx/p2020": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mvebu/cortexa53": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mvebu/cortexa72": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mvebu/cortexa9": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/mxs/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/octeon/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/omap/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/pistachio/generic": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/qualcommax/ipq50xx": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/qualcommax/ipq60xx": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/qualcommax/ipq807x": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ramips/mt7620": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/ramips/mt7621": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/ramips/mt76x8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/ramips/rt305x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/ramips/rt3883": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/realtek/rtl838x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/realtek/rtl839x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/realtek/rtl930x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/realtek/rtl930x_nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/realtek/rtl931x": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/realtek/rtl931x_nand": {
+      "base-files": [
+        "procd-seccomp",
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/rockchip/armv8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/siflower/sf21": {
+      "base-files": [
+        "ubi-utils"
+      ],
+      "fstools": [
+        "ubi-utils"
+      ]
+    },
+    "openwrt/25.12.6/stm32/stm32mp1": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/sunxi/arm926ejs": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/sunxi/cortexa53": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/sunxi/cortexa7": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/sunxi/cortexa8": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/tegra/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/x86/64": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/x86/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/x86/geode": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/x86/legacy": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    },
+    "openwrt/25.12.6/zynq/generic": {
+      "base-files": [
+        "procd-seccomp"
+      ]
+    }
+  },
+  "defaultUnchecked": [
+    "default-settings-chn"
+  ]
+}

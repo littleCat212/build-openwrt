@@ -1,0 +1,62 @@
+"""Public GitHub runner: fetch private job, build without credentials in logs, upload private ZIP."""
+import hashlib,json,os,subprocess,sys,tempfile,zipfile
+from pathlib import Path
+from urllib.request import Request,urlopen
+BASE="https://rustwrt-firmware-selector.pages.dev/api/build-runner"
+ROOT=Path(__file__).resolve().parents[1]
+STATE=Path(os.environ["RUNNER_TEMP"])/"rustwrt-public-job"
+CHUNK=16*1024*1024
+
+def api(action,id="",data=b"",index=None):
+    url=BASE+"?action="+action+("&id="+id if id else "")+("&index="+str(index) if index is not None else "")
+    req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"],"Content-Type":"application/octet-stream"},method="POST")
+    with urlopen(req,timeout=120) as r:return json.load(r)
+
+def claim():
+    job=api("claim")
+    if not job.get("id"):return False
+    STATE.mkdir(mode=0o700,exist_ok=False)
+    f=STATE/"job.json";f.write_text(json.dumps(job),encoding="utf8");f.chmod(0o600)
+    return True
+
+def build():
+    p=json.loads((STATE/"job.json").read_text())["payload"]
+    # Do not pass workflow environment, tokens, or runner credentials to ImageBuilder.
+    env={k:os.environ[k] for k in ("PATH","HOME","LANG","LC_ALL","USER","LOGNAME","RUNNER_TEMP") if k in os.environ}
+    for k in ("source","version","target","profile","packages","settings","thirdparty"):env["FW_"+k.upper()]=p.get(k,"")
+    # No secret or untrusted package output reaches public Actions logs.
+    with (STATE/"build.log").open("wb") as log:
+        subprocess.run([sys.executable,str(ROOT/"tools/custom_image.py"),"--output",str(STATE/"firmware")],env=env,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=3100)
+    archive=STATE/"firmware.zip"
+    with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_STORED) as z:
+        for f in sorted((STATE/"firmware").rglob("*")):
+            if f.is_file() and not f.is_symlink():z.write(f,f.relative_to(STATE/"firmware"))
+    if not 0<archive.stat().st_size<=32*CHUNK:raise ValueError("Archive exceeds configured limit")
+
+def finish(success):
+    job=json.loads((STATE/"job.json").read_text());id=job["id"]
+    if not success:api("fail",id);return
+    path=STATE/"firmware.zip";h=hashlib.sha256();parts=0;size=0
+    try:
+        with path.open("rb") as f:
+            while data:=f.read(CHUNK):
+                api("part",id,data,parts);parts+=1;size+=len(data);h.update(data)
+        api("finish",id,json.dumps({"parts":parts,"size":size,"sha256":h.hexdigest()}).encode())
+    except Exception:
+        try:api("fail",id)
+        except Exception:pass
+        raise
+
+if __name__=="__main__":
+    try:
+        command=sys.argv[1]
+        if command=="claim":
+            claimed=claim()
+            with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("claimed="+str(claimed).lower()+"\n")
+            print("Build claimed" if claimed else "No queued job")
+        elif command=="build":build();print("Firmware image generated")
+        elif command=="finish":finish(sys.argv[2]=="success");print("Build result recorded")
+        else:raise ValueError()
+    except Exception:
+        # Do not print exceptions, subprocess commands, payloads or remote responses.
+        print("RustWRT runner operation failed",file=sys.stderr);sys.exit(1)

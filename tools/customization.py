@@ -1,0 +1,318 @@
+"""Validate structured firmware settings and emit a narrowly scoped first-boot UCI script."""
+import ipaddress,json,re,shlex,secrets
+from pathlib import Path
+CONFIG=json.loads((Path(__file__).resolve().parents[1]/"public/customization.json").read_text(encoding="utf8"))
+FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken"}
+def ipv6_unicast(value):
+    if not re.fullmatch(r"[0-9A-Fa-f:]+",value):raise ValueError("Invalid IPv6 address")
+    address=ipaddress.IPv6Address(value)
+    if address.is_unspecified or address.is_loopback or address.is_multicast:raise ValueError("Invalid IPv6 unicast address")
+    return address
+
+def validate_settings(raw):
+    if raw is None or raw=="":return {}
+    if isinstance(raw,str):
+        if len(raw)>4096:raise ValueError("Customization too large")
+        try:raw=json.loads(raw)
+        except json.JSONDecodeError as e:raise ValueError("Invalid customization JSON") from e
+    if not isinstance(raw,dict) or any(k not in FIELDS or not isinstance(v,str) for k,v in raw.items()):raise ValueError("Invalid customization field")
+    out={}
+    if lang:=raw.get("language"):
+        if lang!="auto" and lang not in CONFIG["languages"]:raise ValueError("Invalid LuCI language")
+        out["language"]=lang
+    if host:=raw.get("hostname"):
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",host):raise ValueError("Invalid hostname")
+        out["hostname"]=host
+    if zone:=raw.get("timezone"):
+        if zone not in CONFIG["timezones"]:raise ValueError("Unsupported timezone")
+        out["timezone"]=zone
+    prefix=raw.get("lanPrefix") or "24"
+    if prefix not in CONFIG["netmasks"]:raise ValueError("Unsupported LAN prefix")
+    if address:=raw.get("lanIp"):
+        ip=ipaddress.IPv4Address(address)
+        network=ipaddress.IPv4Network(f"{address}/{prefix}",strict=False)
+        if not any(network.subnet_of(ipaddress.IPv4Network(n)) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):raise ValueError("Use a private LAN subnet")
+        if ip in (network.network_address,network.broadcast_address):raise ValueError("LAN address cannot be a network or broadcast address")
+        out.update(lanIp=str(ip),lanPrefix=prefix)
+    for key,spec in CONFIG["fields"].items():
+        value=raw.get(key,"")
+        if not value:continue
+        kind=spec["type"]
+        def invalid():raise ValueError("Invalid "+spec["label"])
+        if kind=="enum":
+            if value not in spec["options"]:invalid()
+        elif kind=="integer":
+            if not re.fullmatch(r"0|[1-9][0-9]*",value) or len(value)>10 or not spec["min"]<=int(value)<=spec["max"]:invalid()
+        elif kind=="ipv4":ipaddress.IPv4Address(value)
+        elif kind=="ipv6":ipv6_unicast(value)
+        elif kind=="prefix":
+            if value not in CONFIG["netmasks"]:invalid()
+        elif kind in ("hosts","ipv4list","ipv6list"):
+            parts=value.split()
+            if not parts or len(parts)>spec["max"]:invalid()
+            for part in parts:
+                if kind=="ipv4list":ipaddress.IPv4Address(part)
+                elif kind=="ipv6list":ipv6_unicast(part)
+                elif len(part)>253 or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",x) for x in part.split(".")):invalid()
+            value=" ".join(dict.fromkeys(parts))
+        elif kind=="mac":
+            if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}",value) or int(value[:2],16)&1 or value=="00:00:00:00:00:00":invalid()
+            value=value.lower()
+        elif kind=="lease":
+            if not re.fullmatch(r"[1-9][0-9]{0,3}[mhd]",value):invalid()
+        elif kind=="brand":
+            if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,30}[A-Za-z0-9])?",value):invalid()
+        elif kind=="ssid":
+            if re.search(r"[\x00-\x1f\x7f]",value) or len(value.encode("utf8"))>32:invalid()
+        elif kind=="sshkey":
+            if not re.fullmatch(r"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}",value):invalid()
+        elif kind=="theme":
+            if not re.fullmatch(r"luci-theme-[a-z0-9][a-z0-9-]{0,63}",value):invalid()
+        else:invalid()
+        out[key]=value
+    if value:=raw.get("rootPasswordHash"):
+        if not re.fullmatch(r"\$6\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}",value):raise ValueError("Invalid root password hash")
+        out["rootPasswordHash"]=value
+    for key in ("wifiPsk","wifiPsk2g","wifiPsk5g"):
+        if value:=raw.get(key):
+            if not re.fullmatch(r"[a-f0-9]{64}",value):raise ValueError("Invalid Wi-Fi key")
+            out[key]=value
+    for key in ("wanUsername","wanPassword"):
+        if value:=raw.get(key):
+            if not re.fullmatch(r"[ -~]{1,128}",value):raise ValueError("Invalid PPPoE credentials")
+            out[key]=value
+    if value:=raw.get("wifiPassphrase"):
+        if not re.fullmatch(r"[ -~]{8,63}",value):raise ValueError("Invalid Wi-Fi passphrase")
+        out["wifiPassphrase"]=value
+    if value:=raw.get("cloudflaredToken"):
+        if not re.fullmatch(r"[A-Za-z0-9_+/-]{20,2048}={0,2}",value):raise ValueError("Invalid Cloudflared tunnel token")
+        if out.get("serviceCloudflared")!="1":raise ValueError("Cloudflared token requires enabled service")
+        out["cloudflaredToken"]=value
+    if out.get("wanMode")=="static6":
+        if not all(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")) or ipv6_unicast(out["wanIPv6"])==ipv6_unicast(out["wanIPv6Gateway"]):raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
+    elif any(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")):raise ValueError("Select Static IPv6 before entering IPv6 addresses")
+    if out.get("wanMode")!="pppoe" and (out.get("wanUsername") or out.get("wanPassword")):raise ValueError("PPPoE credentials require PPPoE")
+    if out.get("wifiLayout")=="split" and (not out.get("wifiSsid") or len(out["wifiSsid"].encode("utf8"))>29):raise ValueError("Split Wi-Fi base SSID must fit within 29 UTF-8 bytes")
+    if out.get("wanMode")=="static":
+        if not all(out.get(k) for k in ("wanIp","wanPrefix","wanGateway")):raise ValueError("Static WAN requires IP, subnet and gateway")
+        ip=ipaddress.IPv4Address(out["wanIp"]);gw=ipaddress.IPv4Address(out["wanGateway"]);net=ipaddress.IPv4Network(f"{ip}/{out['wanPrefix']}",strict=False)
+        if ip in (net.network_address,net.broadcast_address) or gw not in net or gw in (net.network_address,net.broadcast_address,ip):raise ValueError("WAN gateway must be a distinct host in the WAN subnet")
+        if out.get("lanIp") and net.overlaps(ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False)):raise ValueError("LAN and WAN subnets overlap")
+    elif any(out.get(k) for k in ("wanIp","wanPrefix","wanGateway")):raise ValueError("Select Static IPv4 WAN before entering addresses")
+    if out.get("dhcpStart") or out.get("dhcpLimit"):
+        if not all(out.get(k) for k in ("lanIp","dhcpStart","dhcpLimit")):raise ValueError("Custom DHCP pool requires LAN IP, start and count")
+        net=ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False);router=int(ipaddress.IPv4Address(out['lanIp']))-int(net.network_address);start=int(out['dhcpStart']);end=start+int(out['dhcpLimit'])-1
+        if end>=net.num_addresses-1 or start<=router<=end:raise ValueError("DHCP pool overlaps the router or exceeds the LAN subnet")
+    if out.get("dhcpEnabled")=="0" and any(out.get(k) for k in ("dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP pool settings require an enabled DHCP server")
+    return out
+
+def validate_target_settings(settings,source,target):
+    if settings.get("rootfsSize") and (target!="x86/64" or source not in ("openwrt","immortalwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
+    return settings
+
+def validate_build_credentials(settings):
+    if settings.get("wanMode")=="pppoe" and not (settings.get("wanUsername") and settings.get("wanPassword")):raise ValueError("Enter PPPoE username and password")
+    active=bool(settings.get("wifiEncryption"))
+    psk=active and settings.get("wifiEncryption")=="psk2"
+    sae=active and settings.get("wifiEncryption") in ("sae","sae-mixed")
+    split=settings.get("wifiLayout")=="split"
+    keys=settings.get("wifiPsk2g") and settings.get("wifiPsk5g") if split else settings.get("wifiPsk")
+    if settings.get("wifiEnabled")=="1" and not (active and settings.get("wifiSsid")):raise ValueError("Set Wi-Fi security and SSID")
+    if psk and (not settings.get("wifiSsid") or ((settings.get("wifiEnabled")!="0" or any(settings.get(k) for k in ("wifiPsk","wifiPsk2g","wifiPsk5g"))) and not keys)):raise ValueError("WPA2 requires a Wi-Fi password and SSID")
+    if sae and (not settings.get("wifiSsid") or settings.get("wifiEnabled")!="0" and not settings.get("wifiPassphrase")):raise ValueError("WPA3 requires a Wi-Fi passphrase and SSID")
+    if (not psk and any(settings.get(k) for k in ("wifiPsk","wifiPsk2g","wifiPsk5g"))) or (not sae and settings.get("wifiPassphrase")):raise ValueError("Wi-Fi credentials do not match selected security")
+    if (settings.get("wifiPsk") if split else settings.get("wifiPsk2g") or settings.get("wifiPsk5g")):raise ValueError("Wi-Fi keys do not match access point layout")
+    if settings.get("cloudflaredToken") and settings.get("serviceCloudflared")!="1":raise ValueError("Cloudflared token requires enabled service")
+    return settings
+
+def validate_feature_packages(settings,selected):
+    from package_policy import webserver_mode,is_luci
+    if settings.get("wifiEncryption") in ("sae","sae-mixed") and not any(re.fullmatch(r"(?:wpad|hostapd)(?:-basic|-mesh)?-(?:mbedtls|openssl|wolfssl)",p) for p in selected):raise ValueError("WPA3 requires a SAE-capable wpad or hostapd package")
+    for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(settings.get("wanMode"),()):
+        if package not in selected:raise ValueError("WAN protocol requires "+package)
+    mode=webserver_mode(selected) if any(is_luci(p) for p in selected) else ""
+    if settings.get("rootPasswordHash") and not mode:raise ValueError("Web password requires LuCI")
+    if settings.get("webserver") and settings["webserver"]!=mode:raise ValueError("Web server selection does not match the requested packages")
+    if mode=="lighttpd" and settings.get("webserver")!="lighttpd":raise ValueError("Select the lighttpd web server explicitly")
+    if mode=="lighttpd" and (not {"lighttpd","lighttpd-mod-cgi","lighttpd-mod-access","luci-base","luci-mod-admin-full"}<=selected or any(p.startswith("uhttpd") or p in ("lighttpd-mod-proxy","nginx","nginx-ssl") for p in selected)):raise ValueError("lighttpd requires native LuCI CGI without other web servers")
+    if settings.get("httpsRedirect")=="1" and mode in ("nginx","lighttpd"):raise ValueError("HTTPS redirect setting applies only to uHTTPd")
+    if settings.get("theme") and settings["theme"] not in selected:raise ValueError("Select the requested LuCI theme package")
+    if settings.get("httpsRedirect")=="1":
+        ssl="luci-ssl" in selected;openssl="luci-ssl-openssl" in selected
+        if not ssl and not openssl:raise ValueError("HTTPS redirect requires luci-ssl or luci-ssl-openssl")
+        tls=[p for p in selected if re.fullmatch(r"libustream-(?:mbedtls|openssl|wolfssl)(?:[0-9]+)?",p)]
+        if ssl and openssl or ssl and any(not p.startswith("libustream-mbedtls") for p in tls) or openssl and any(not p.startswith("libustream-openssl") for p in tls):raise ValueError("LuCI SSL collection must match the selected TLS backend")
+    if settings.get("dnsDnssec")=="1" and "dnsmasq-full" not in selected:raise ValueError("DNSSEC requires dnsmasq-full")
+    if settings.get("serviceUpnp")=="1" and not any(re.match(r"^miniupnpd(?:-|$)",p) for p in selected):raise ValueError("Enable UPnP only with its package installed")
+    if settings.get("serviceCloudflared")=="1" and "cloudflared" not in selected:raise ValueError("Enable Cloudflared only with its package installed")
+    return settings
+
+def overlay_customization(overlay,settings):
+    settings=validate_build_credentials(validate_settings(settings))
+    # Disabled secured APs can be prepared without a supplied password. Generate fresh
+    # secret material per build, never fall back to the ROM key or a common password.
+    if settings.get("wifiEnabled")=="0":
+        if settings.get("wifiEncryption")=="psk2":
+            for key in (("wifiPsk2g","wifiPsk5g") if settings.get("wifiLayout")=="split" else ("wifiPsk",)):
+                if not settings.get(key):settings[key]=secrets.token_hex(32)
+        elif settings.get("wifiEncryption") in ("sae","sae-mixed") and not settings.get("wifiPassphrase"):settings["wifiPassphrase"]=secrets.token_urlsafe(24)
+
+    if not settings:return None
+    lines=["#!/bin/sh","# RustWRT structured first-boot settings. No arbitrary user script.","set -e"]
+    def set_value(key,value):return "uci -q set "+shlex.quote(key+"="+value)
+    if settings.get("hostname") or settings.get("timezone"):
+        lines.append("if uci -q get 'system.@system[0]' >/dev/null; then")
+        if host:=settings.get("hostname"):lines.append("  "+set_value("system.@system[0].hostname",host))
+        if zone:=settings.get("timezone"):
+            lines.extend(["  "+set_value("system.@system[0].zonename",zone),"  "+set_value("system.@system[0].timezone",CONFIG["timezones"][zone])])
+        lines.extend(["  uci commit system","fi"])
+    if lang:=settings.get("language"):
+        lines.append("if uci -q get luci.main >/dev/null; then")
+        # LuCI uses underscore codes in its UCI language options, e.g. zh_cn.
+        lines.extend(["  "+set_value("luci.main.lang",lang.replace("-","_")),"  uci commit luci","fi"])
+    if address:=settings.get("lanIp"):
+        subnet=ipaddress.IPv4Network(f"{address}/{settings['lanPrefix']}",strict=False)
+        host=int(ipaddress.IPv4Address(address))-int(subnet.network_address)
+        last=subnet.num_addresses-2
+        # Keep the normal 100-249 pool where it fits. Otherwise choose a contiguous
+        # range excluding the router address, network address and broadcast address.
+        if settings.get("dhcpStart"):start,limit=int(settings["dhcpStart"]),int(settings["dhcpLimit"])
+        elif last>=249 and not 100<=host<=249:start,limit=100,150
+        else:
+            lo,hi=max([(1,host-1),(host+1,last)],key=lambda r:r[1]-r[0]);start,limit=lo,min(150,hi-lo+1)
+        lines.extend(['if [ "$(uci -q get network.lan.proto || true)" = static ]; then',"  "+set_value("network.lan.ipaddr",address),"  "+set_value("network.lan.netmask",CONFIG["netmasks"][settings["lanPrefix"]]),"  uci commit network",'  if [ "$(uci -q get dhcp.lan.interface || true)" = lan ] && { [ "$(uci -q get dhcp.lan.ignore || true)" != 1 ] || [ '+shlex.quote(settings.get('dhcpEnabled',''))+' = 1 ]; }; then',"    "+set_value("dhcp.lan.start",str(start)),"    "+set_value("dhcp.lan.limit",str(limit)),"    uci commit dhcp","  fi","else","  logger -t rustwrt 'LAN customization skipped: no existing static LAN interface'","fi"])
+    def block(condition,commands,config):
+        if not commands:return
+        lines.extend(["if "+condition+"; then",*("  "+cmd for cmd in commands),"  uci commit "+config,"fi"])
+    def existing(section,commands,config):block("uci -q get "+shlex.quote(section)+" >/dev/null",commands,config)
+    def opts(section,mapping):return [set_value(section+"."+option,settings[key]) for key,option in mapping.items() if key in settings]
+    existing("system.@system[0]",opts("system.@system[0]",{"logSize":"log_size"}),"system")
+    ntp=opts("system.ntp",{"ntpEnabled":"enabled"})
+    if settings.get("ntpServers"):
+        ntp += ["uci -q delete system.ntp.server || true"]+["uci -q add_list "+shlex.quote("system.ntp.server="+x) for x in settings["ntpServers"].split()]
+    existing("system.ntp",ntp,"system")
+    if theme:=settings.get("theme"):
+        # Read package-provided theme mapping instead of guessing media path.
+        title=theme.removeprefix("luci-theme-")
+        lines.extend(["if uci -q get luci.main >/dev/null; then", "  theme_path=$(uci -q show luci.themes | sed -n " + shlex.quote("s/^luci\\.themes\\.[^=]*='\\(\\/luci-static\\/"+title+"\\)'$/\\1/p") + " | head -n 1)","  if [ -n \"$theme_path\" ] && [ -d \"/www$theme_path\" ]; then",'    uci -q set "luci.main.mediaurlbase=$theme_path"',"    uci commit luci","  else","    logger -t rustwrt 'Requested LuCI theme mapping unavailable; retaining upstream theme'","  fi","fi"])
+    existing("network.lan",opts("network.lan",{"lanMtu":"mtu"}),"network")
+    wan=opts("network.wan",{"wanMtu":"mtu","wanMac":"macaddr"})
+    mode=settings.get("wanMode")
+    if mode:
+        wan.append(set_value("network.wan.proto", "none" if mode in ("dhcpv6","static6","none") else mode))
+        for option in ("ipaddr","netmask","gateway","username","password","ipv6","reqprefix","ip6addr","ip6gw","ip6prefix","auto"):
+            wan.append("uci -q delete network.wan."+option+" || true")
+        if mode=="static":wan.extend([set_value("network.wan.ipaddr",settings["wanIp"]),set_value("network.wan.netmask",CONFIG["netmasks"][settings["wanPrefix"]]),set_value("network.wan.gateway",settings["wanGateway"])])
+        if mode=="pppoe":wan.extend([set_value("network.wan.username",settings["wanUsername"]),set_value("network.wan.password",settings["wanPassword"]),'if uci -q get network.wan6 >/dev/null; then uci set network.wan.ipv6=1; else uci set network.wan.ipv6=auto; '+set_value("network.wan.reqprefix",settings.get("wanPrefixDelegation","auto"))+"; fi"])
+        if mode=="none":wan.append(set_value("network.wan.auto","0"))
+    if mode in ("dhcpv6","static6","none") or settings.get("wanDns"):
+        wan.extend(["uci -q delete network.wan.dns || true","uci -q delete network.wan.peerdns || true"])
+        if mode not in ("dhcpv6","static6","none") and settings.get("wanDns"):
+            wan.extend([set_value("network.wan.peerdns","0"),*["uci -q add_list "+shlex.quote("network.wan.dns="+x) for x in settings["wanDns"].split()]])
+    if mode and mode not in ("dhcp","static"):
+        wan6=["uci -q delete network.wan6."+option+" || true" for option in ("ip6addr","ip6gw","ip6prefix","dns","peerdns","reqprefix","auto")]
+        wan6.append(set_value("network.wan6.proto","none" if mode=="none" else "static" if mode=="static6" else "dhcpv6"))
+        if mode=="pppoe":wan6.append(set_value("network.wan6.device","@wan"))
+        if mode=="none":wan6.append(set_value("network.wan6.auto","0"))
+        elif mode=="static6":wan6.extend([set_value("network.wan6.ip6addr",settings["wanIPv6"]+"/"+settings["wanIPv6Prefix"]),set_value("network.wan6.ip6gw",settings["wanIPv6Gateway"])])
+        else:wan6.append(set_value("network.wan6.reqprefix",settings.get("wanPrefixDelegation","auto")))
+        if mode in ("dhcpv6","static6") and settings.get("wanDns6"):
+            wan6.extend([set_value("network.wan6.peerdns","0"),*["uci -q add_list "+shlex.quote("network.wan6.dns="+x) for x in settings["wanDns6"].split()]])
+        wan.extend(['if case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static|none) true;; *) false;; esac; then',*('  '+cmd for cmd in wan6),'fi'])
+    condition='case "$(uci -q get network.wan.proto || true)" in dhcp|static|pppoe|none) true;; *) false;; esac'
+    if mode in ("dhcpv6","static6"):condition+=' && { case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static|none) true;; *) false;; esac; }'
+    if wan:block(condition,wan,"network")
+    dhcp=opts("dhcp.lan",{"dhcpLease":"leasetime"})
+    if "dhcpEnabled" in settings:dhcp.append(set_value("dhcp.lan.ignore","0" if settings["dhcpEnabled"]=="1" else "1"))
+    if dhcp:block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ]',dhcp,"dhcp")
+    existing("dhcp.@dnsmasq[0]",opts("dhcp.@dnsmasq[0]",{"dnsRebind":"rebind_protection","dnsDnssec":"dnssec"}),"dhcp")
+    if "lanIPv6" in settings:
+        val="server" if settings["lanIPv6"]=="1" else "disabled"
+        block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',[set_value("dhcp.lan.ra",val),set_value("dhcp.lan.dhcpv6",val)]+([set_value("dhcp.lan.ndp","disabled")] if val=="disabled" else []),"dhcp")
+    if not mode or mode in ("dhcp","static"):block('[ "$(uci -q get network.wan6.proto || true)" = dhcpv6 ]',opts("network.wan6",{"wanPrefixDelegation":"reqprefix"}),"network")
+    if any(settings.get(k) for k in ("wifiCountry","wifiSsid","wifiEnabled","wifiEncryption","wifiHidden","wifiIsolate","wifiChannel2g","wifiChannel5g")):
+        lines.extend(["if [ -f /etc/config/wireless ]; then", "  . /lib/functions.sh", "  config_load wireless"])
+        if country:=settings.get("wifiCountry"):
+            lines.extend(["  rustwrt_radio() {",'    uci -q set "wireless.$1.country='+country+'"',"  }","  config_foreach rustwrt_radio wifi-device"])
+        if settings.get("wifiEnabled")=="1":
+            # Enabling a disabled shared radio must not activate unrelated APs or stations.
+            lines.extend(['  rustwrt_check_radio() {','    local other_device other_mode other_network other_disabled','    config_get other_device "$1" device','    [ "$other_device" = "$radio_device" ] || return 0','    config_get_bool other_disabled "$1" disabled 0','    [ "$other_disabled" = 0 ] || return 0','    config_get other_mode "$1" mode','    config_get other_network "$1" network','    [ "$other_mode" = ap ] && [ "$other_network" = lan ] || radio_blocked=1','  }'])
+        lines.extend(["  rustwrt_ap() {",'    local mode network device band hwmode','    config_get mode "$1" mode','    config_get network "$1" network','    [ "$mode" = ap ] && [ "$network" = lan ] || return 0','    config_get device "$1" device','    config_get band "$device" band','    config_get hwmode "$device" hwmode','    [ -n "$band" ] || case "$hwmode" in 11g|11b) band=2g;; 11a) band=5g;; esac'])
+        if settings.get("wifiEnabled")=="0":lines.append('    uci -q set "wireless.$1.disabled=1"')
+        encryption=settings.get("wifiEncryption")
+        if encryption:
+            allowed="2g|5g|6g" if encryption=="sae" else "2g|5g"
+            if settings.get("wifiEnabled")=="0" and encryption!="sae":
+                ssid6=settings.get("wifiSsid", "RustWRT")+("-6G" if settings.get("wifiLayout")=="split" else "")
+                lines.extend(['    if [ "$band" = 6g ]; then','      uci -q set "wireless.$1.ssid="'+shlex.quote(ssid6),'      uci -q set "wireless.$1.encryption=sae"','      uci -q set "wireless.$1.ieee80211w=2"','      uci -q set "wireless.$1.key='+secrets.token_urlsafe(24)+'"','      return 0','    fi'])
+            lines.append('    case "$band" in '+allowed+') ;; *) return 0;; esac')
+        if ssid:=settings.get("wifiSsid"):
+            if settings.get("wifiLayout")=="split":
+                lines.extend(['    case "$band" in','      2g) uci -q set "wireless.$1.ssid="'+shlex.quote(ssid+"-2G")+';;','      5g) uci -q set "wireless.$1.ssid="'+shlex.quote(ssid+"-5G")+';;','      6g) uci -q set "wireless.$1.ssid="'+shlex.quote(ssid+"-6G")+';;','    esac'])
+            else:lines.append('    uci -q set "wireless.$1.ssid="'+shlex.quote(ssid))
+        for key,option in (("wifiHidden","hidden"),("wifiIsolate","isolate")):
+            if key in settings:lines.append('    uci -q set "wireless.$1.'+option+'='+settings[key]+'"')
+        if encryption=="psk2":
+            lines.append('    uci -q set "wireless.$1.encryption=psk2"')
+            if settings.get("wifiLayout")=="split":lines.extend(['    case "$band" in','      2g) uci -q set "wireless.$1.key='+settings["wifiPsk2g"]+'";;','      5g) uci -q set "wireless.$1.key='+settings["wifiPsk5g"]+'";;','    esac'])
+            else:lines.append('    uci -q set "wireless.$1.key='+settings["wifiPsk"]+'"')
+            lines.append('    uci -q delete "wireless.$1.ieee80211w" || true')
+        elif encryption in ("sae","sae-mixed"):
+            lines.extend(['    uci -q set "wireless.$1.encryption='+encryption+'"','    uci -q set "wireless.$1.key="'+shlex.quote(settings["wifiPassphrase"]),'    uci -q set "wireless.$1.ieee80211w='+('2' if encryption=="sae" else '1')+'"'])
+        elif encryption=="none":
+            lines.extend(['    uci -q set "wireless.$1.encryption=none"','    uci -q delete "wireless.$1.key" || true','    uci -q delete "wireless.$1.ieee80211w" || true'])
+        for key,band in (("wifiChannel2g","2g"),("wifiChannel5g","5g")):
+            if key in settings:lines.append('    if [ "$band" = '+band+' ] && [ -n "$device" ]; then uci -q set "wireless.$device.channel='+settings[key]+'"; fi')
+        if settings.get("wifiEnabled")=="1":lines.extend(['    local radio_device="$device" radio_blocked=0 radio_disabled','    [ -n "$radio_device" ] || return 0','    config_get_bool radio_disabled "$radio_device" disabled 0','    if [ "$radio_disabled" = 1 ]; then','      config_foreach rustwrt_check_radio wifi-iface','      if [ "$radio_blocked" = 1 ]; then logger -t rustwrt "LAN AP enable skipped: shared radio has unrelated enabled interfaces"; return 0; fi','    fi','    uci -q set "wireless.$1.disabled=0"','    uci -q set "wireless.$device.disabled=0"'])
+        lines.extend(["  }","  config_foreach rustwrt_ap wifi-iface","  uci commit wireless","fi"])
+    if password_hash:=settings.get("rootPasswordHash"):
+        # Replace only root's hash, preserving account metadata; no plaintext or passwd prompt.
+        lines.extend(['if [ -f /etc/shadow ] && [ -x /www/cgi-bin/luci ]; then', '  shadow_tmp=$(mktemp /etc/.rustwrt-shadow.XXXXXX)', '  if awk -F: -v OFS=: -v hash='+shlex.quote(password_hash)+" '$1 == \"root\" { $2=hash; found=1 } { print } END { if (!found) exit 1 }' /etc/shadow > \"$shadow_tmp\"; then", '    chmod 600 "$shadow_tmp"', '    chown 0:0 "$shadow_tmp"', '    mv -f "$shadow_tmp" /etc/shadow', '  else', '    rm -f "$shadow_tmp"', '    exit 1', '  fi', 'fi'])
+    existing("dropbear.@dropbear[0]",opts("dropbear.@dropbear[0]",{"sshPort":"Port"}),"dropbear")
+    if key:=settings.get("sshKey"):
+        quoted=shlex.quote(key)
+        lines.extend(["if [ -x /usr/sbin/dropbear ]; then","  mkdir -p /etc/dropbear","  touch /etc/dropbear/authorized_keys","  chmod 600 /etc/dropbear/authorized_keys","  grep -Fqx -- "+quoted+" /etc/dropbear/authorized_keys || printf '%s\\n' "+quoted+" >> /etc/dropbear/authorized_keys","fi"])
+    block('uci -q get uhttpd.main >/dev/null && [ -x /usr/sbin/uhttpd ] && [ -n "$(uci -q get uhttpd.main.listen_https || true)" ]',opts("uhttpd.main",{"httpsRedirect":"redirect_https"}),"uhttpd")
+    if "flowOffload" in settings:
+        commands=opts("firewall.@defaults[0]",{"flowOffload":"flow_offloading"})
+        if settings["flowOffload"]=="0":commands.append(set_value("firewall.@defaults[0].flow_offloading_hw","0"))
+        block('[ -x /sbin/fw4 ] && uci -q get "firewall.@defaults[0]" >/dev/null',commands,"firewall")
+    existing("network.globals",opts("network.globals",{"packetSteering":"packet_steering"}),"network")
+    if "serviceCloudflared" in settings:
+        commands=["uci set cloudflared.config.enabled="+settings["serviceCloudflared"]]
+        if token:=settings.get("cloudflaredToken"):
+            commands.extend([set_value("cloudflared.config.token",token),"chmod 600 /etc/config/cloudflared"])
+        existing("cloudflared.config",commands,"cloudflared")
+    for key,service in (("serviceUpnp","miniupnpd"),("serviceCloudflared","cloudflared")):
+        if key in settings:lines.extend(["if [ -x /etc/init.d/"+service+" ]; then","  /etc/init.d/"+service+(" enable" if settings[key]=="1" else " disable"),"fi"])
+    if settings.get("webserver")=="lighttpd":
+        # Use LuCI's upstream CGI dispatcher and its built-in ACL-checked admin/ubus endpoint.
+        # LuCI and cgi-io require privileged management access, as with native uHTTPd.
+        conf=overlay/"etc/lighttpd/lighttpd.conf"
+        conf.parent.mkdir(parents=True,exist_ok=True)
+        conf.write_text("""# RustWRT native LuCI CGI (experimental)
+server.modules = ( "mod_access", "mod_cgi" )
+server.document-root = "/www/"
+server.bind = "0.0.0.0"
+server.port = 80
+server.upload-dirs = ( "/tmp" )
+server.errorlog = "/var/log/lighttpd/error.log"
+server.pid-file = "/var/run/lighttpd.pid"
+server.follow-symlink = "disable"
+index-file.names = ( "index.html" )
+include "/etc/lighttpd/mime.conf"
+$SERVER["socket"] == "[::]:80" { server.use-ipv6 = "enable" }
+# Execute only the upstream LuCI dispatcher and cgi-io endpoints. Never expose CGI source.
+$HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
+    server.follow-symlink = "enable"
+    cgi.assign = ( "/cgi-bin/luci" => "", "/cgi-bin/cgi-backup" => "", "/cgi-bin/cgi-download" => "", "/cgi-bin/cgi-upload" => "", "/cgi-bin/cgi-exec" => "" )
+    cgi.execute-x-only = "enable"
+} else $HTTP["url"] !~ "^/($|index[.]html$|luci-static/)" {
+    url.access-deny = ( "" )
+}
+""",encoding="utf8")
+        lines.extend(['if [ -x /usr/sbin/lighttpd ] && [ -x /www/cgi-bin/luci ] && uci -q get luci.main >/dev/null && /usr/sbin/lighttpd -t -f /etc/lighttpd/lighttpd.conf >/dev/null 2>&1; then',
+            "  uci -q set luci.main.ubuspath=/cgi-bin/luci/admin/ubus", "  uci commit luci", "  rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*", "  /etc/init.d/lighttpd enable", "else", "  [ ! -x /etc/init.d/lighttpd ] || /etc/init.d/lighttpd disable", "  logger -t rustwrt 'Native lighttpd configuration failed; use SSH to recover'", "fi"])
+    lines.append("exit 0")
+    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken")) else 0o755)
+    return path

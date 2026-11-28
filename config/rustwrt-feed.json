@@ -1,0 +1,6 @@
+{
+    "opkgFingerprint":  "211fa3ea26e7b95a",
+    "opkgPublicKey":  "untrusted comment: RustWRT Package Feed\nRWQhH6PqJue5Wh0jaornefHsh60GrJJ5eBjjIaR2+QCRY11EY+mFLAhe\n",
+    "apkPublicKey":  "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAymLDn7Fk5KXO1mvr/2OT\n9qxRdvPMf57YiTXRj2CafQbaGF2j7uNwOwqK4EpiyDPLRn1+ePLklRKLuqqC4QSQ\nrh+dHedlo3RTVmUqD51G0EbEz9NPrQ9uVPftOtBqcsfyuc7ycxvd/d0UqimRNHVA\n6kCuHUL1cJ1ec8DjC1nqRcL+WWTNUb3wyLSzIs0eXF6H1iFasJDwKyUJo0avea88\nP0dpAR3ZVLctugOz+DJhthnvvJ5m/7tEw4E/rqEOKlxS00U5mH6yCCMankKLfD5k\nJRq4E8Cql9IiZgsnHMnxcUu1MqYxgHoH7Eqeb/Pyun5HaGaAfsOPLoWIjlS5BGYA\nPwIDAQAB\n-----END PUBLIC KEY-----\n",
+    "base":  "https://rustwrt.pages.dev"
+}

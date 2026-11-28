@@ -1,0 +1,509 @@
+{
+  "languages": [
+    "en",
+    "ar",
+    "bg",
+    "bn",
+    "ca",
+    "cs",
+    "da",
+    "de",
+    "el",
+    "es",
+    "fa",
+    "fi",
+    "fil",
+    "fr",
+    "ga",
+    "he",
+    "hi",
+    "hu",
+    "it",
+    "ja",
+    "ka",
+    "ko",
+    "lo",
+    "lt",
+    "lv",
+    "mr",
+    "ms",
+    "nl",
+    "no",
+    "pl",
+    "pt",
+    "pt-br",
+    "ro",
+    "ru",
+    "sk",
+    "sv",
+    "ta",
+    "tr",
+    "uk",
+    "vi",
+    "yua",
+    "zh-cn",
+    "zh-tw"
+  ],
+  "timezones": {
+    "UTC": "UTC0",
+    "Asia/Ho_Chi_Minh": "ICT-7",
+    "Asia/Bangkok": "ICT-7",
+    "Asia/Singapore": "SGT-8",
+    "Asia/Shanghai": "CST-8",
+    "Asia/Taipei": "CST-8",
+    "Asia/Tokyo": "JST-9",
+    "Asia/Seoul": "KST-9",
+    "Asia/Kolkata": "IST-5:30",
+    "Europe/London": "GMT0BST,M3.5.0/1,M10.5.0",
+    "Europe/Berlin": "CET-1CEST,M3.5.0,M10.5.0/3",
+    "Europe/Paris": "CET-1CEST,M3.5.0,M10.5.0/3",
+    "America/New_York": "EST5EDT,M3.2.0,M11.1.0",
+    "America/Chicago": "CST6CDT,M3.2.0,M11.1.0",
+    "America/Los_Angeles": "PST8PDT,M3.2.0,M11.1.0",
+    "Australia/Sydney": "AEST-10AEDT,M10.1.0,M4.1.0/3"
+  },
+  "netmasks": {
+    "16": "255.255.0.0",
+    "24": "255.255.255.0",
+    "25": "255.255.255.128",
+    "26": "255.255.255.192",
+    "27": "255.255.255.224",
+    "28": "255.255.255.240",
+    "8": "255.0.0.0",
+    "9": "255.128.0.0",
+    "10": "255.192.0.0",
+    "11": "255.224.0.0",
+    "12": "255.240.0.0",
+    "13": "255.248.0.0",
+    "14": "255.252.0.0",
+    "15": "255.254.0.0",
+    "17": "255.255.128.0",
+    "18": "255.255.192.0",
+    "19": "255.255.224.0",
+    "20": "255.255.240.0",
+    "21": "255.255.248.0",
+    "22": "255.255.252.0",
+    "23": "255.255.254.0",
+    "29": "255.255.255.248",
+    "30": "255.255.255.252"
+  },
+  "fields": {
+    "brandName": {
+      "group": "system",
+      "label": "Firmware brand name",
+      "type": "brand",
+      "placeholder": "RustWRT"
+    },
+    "ntpServers": {
+      "group": "system",
+      "label": "NTP servers",
+      "type": "hosts",
+      "max": 6,
+      "placeholder": "0.pool.ntp.org"
+    },
+    "ntpEnabled": {
+      "group": "system",
+      "label": "NTP client",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "logSize": {
+      "group": "system",
+      "label": "System log size (KiB)",
+      "type": "integer",
+      "min": 64,
+      "max": 8192
+    },
+    "theme": {
+      "group": "webserver",
+      "label": "LuCI theme",
+      "type": "theme"
+    },
+    "lanMtu": {
+      "group": "lan",
+      "label": "LAN MTU",
+      "type": "integer",
+      "min": 1280,
+      "max": 9000,
+      "placeholder": "1500"
+    },
+    "wanMode": {
+      "group": "wan",
+      "label": "WAN protocol",
+      "type": "enum",
+      "options": {
+        "dhcp": "DHCP client",
+        "static": "Static IPv4",
+        "pppoe": "PPPoE",
+        "dhcpv6": "DHCPv6 (IPv6 only)",
+        "static6": "Static IPv6",
+        "none": "Disabled"
+      }
+    },
+    "wanIp": {
+      "group": "wan",
+      "label": "WAN IPv4 address",
+      "type": "ipv4",
+      "placeholder": "Enter static WAN IP"
+    },
+    "wanPrefix": {
+      "group": "wan",
+      "label": "WAN subnet prefix",
+      "type": "prefix"
+    },
+    "wanGateway": {
+      "group": "wan",
+      "label": "WAN gateway",
+      "type": "ipv4",
+      "placeholder": "Enter WAN gateway"
+    },
+    "wanMtu": {
+      "group": "wan",
+      "label": "WAN MTU",
+      "type": "integer",
+      "min": 1280,
+      "max": 9000,
+      "placeholder": "1500"
+    },
+    "wanMac": {
+      "group": "wan",
+      "label": "WAN MAC clone",
+      "type": "mac",
+      "placeholder": "No MAC clone"
+    },
+    "dhcpEnabled": {
+      "group": "dhcp",
+      "label": "LAN DHCP server",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "dhcpStart": {
+      "group": "dhcp",
+      "label": "DHCP start offset",
+      "type": "integer",
+      "min": 1,
+      "max": 16777214
+    },
+    "dhcpLimit": {
+      "group": "dhcp",
+      "label": "DHCP address count",
+      "type": "integer",
+      "min": 1,
+      "max": 4096
+    },
+    "dhcpLease": {
+      "group": "dhcp",
+      "label": "DHCP lease time",
+      "type": "lease",
+      "placeholder": "12h"
+    },
+    "wanDns": {
+      "group": "wanNetwork",
+      "label": "WAN DNS servers (IPv4)",
+      "type": "ipv4list",
+      "max": 6,
+      "placeholder": "1.1.1.1"
+    },
+    "dnsRebind": {
+      "group": "lanNetwork",
+      "label": "DNS rebinding protection",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "dnsDnssec": {
+      "group": "lanNetwork",
+      "label": "DNSSEC validation",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "lanIPv6": {
+      "group": "lanNetwork",
+      "label": "LAN router advertisements / DHCPv6",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "wanPrefixDelegation": {
+      "group": "wanNetwork",
+      "label": "WAN IPv6 prefix delegation",
+      "type": "enum",
+      "options": {
+        "auto": "Automatic",
+        "no": "Disabled"
+      }
+    },
+    "wifiEnabled": {
+      "group": "wireless",
+      "type": "enum",
+      "label": "LAN Wi-Fi access points",
+      "options": {
+        "0": "Disable",
+        "1": "Enable"
+      }
+    },
+    "wifiSsid": {
+      "group": "wireless",
+      "label": "Wi-Fi base SSID",
+      "type": "ssid",
+      "placeholder": "RustWRT"
+    },
+    "wifiCountry": {
+      "group": "wireless",
+      "label": "Regulatory country",
+      "type": "enum",
+      "options": {
+        "VN": "Vietnam",
+        "US": "United States",
+        "GB": "United Kingdom",
+        "DE": "Germany",
+        "FR": "France",
+        "CN": "China",
+        "TW": "Taiwan",
+        "JP": "Japan",
+        "KR": "South Korea",
+        "SG": "Singapore",
+        "TH": "Thailand",
+        "AU": "Australia",
+        "IN": "India",
+        "MY": "Malaysia",
+        "ID": "Indonesia",
+        "CA": "Canada",
+        "NL": "Netherlands",
+        "PH": "Philippines"
+      }
+    },
+    "sshPort": {
+      "group": "security",
+      "label": "SSH port (existing Dropbear instance)",
+      "type": "integer",
+      "min": 1,
+      "max": 65535
+    },
+    "sshKey": {
+      "group": "security",
+      "label": "SSH public key (Ed25519)",
+      "type": "sshkey",
+      "placeholder": "No additional public key"
+    },
+    "httpsRedirect": {
+      "group": "webserver",
+      "label": "Redirect HTTP to HTTPS",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "flowOffload": {
+      "group": "performance",
+      "label": "Software flow offloading",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "packetSteering": {
+      "group": "performance",
+      "label": "Packet steering",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "rootfsSize": {
+      "group": "storage",
+      "label": "Root filesystem size (MiB, x86/64)",
+      "type": "integer",
+      "min": 128,
+      "max": 4096,
+      "placeholder": "512"
+    },
+    "serviceUpnp": {
+      "group": "services",
+      "label": "UPnP service",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "webserver": {
+      "group": "webserver",
+      "label": "LuCI web server",
+      "type": "enum",
+      "options": {
+        "uhttpd": "uHTTPd",
+        "nginx": "Nginx",
+        "lighttpd": "Lighttpd (native CGI, experimental)"
+      }
+    },
+    "serviceCloudflared": {
+      "group": "services",
+      "label": "Cloudflared service",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "wifiEncryption": {
+      "group": "wireless",
+      "type": "enum",
+      "label": "Wi-Fi security",
+      "options": {
+        "psk2": "WPA2-Personal (AES)",
+        "sae": "WPA3-Personal (SAE)",
+        "sae-mixed": "WPA2/WPA3-Personal (transition)",
+        "none": "Open (no password)"
+      }
+    },
+    "wifiHidden": {
+      "group": "wireless",
+      "type": "enum",
+      "label": "Hide SSID",
+      "options": {
+        "": "Keep existing",
+        "0": "No",
+        "1": "Yes"
+      },
+      "legacy": true
+    },
+    "wifiIsolate": {
+      "group": "wireless",
+      "type": "enum",
+      "label": "Client isolation",
+      "options": {
+        "": "Keep existing",
+        "0": "Disable",
+        "1": "Enable"
+      },
+      "legacy": true
+    },
+    "wifiChannel2g": {
+      "group": "wireless",
+      "type": "enum",
+      "label": "2.4 GHz channel",
+      "options": {
+        "": "Keep existing",
+        "auto": "Automatic",
+        "1": "1",
+        "2": "2",
+        "3": "3",
+        "4": "4",
+        "5": "5",
+        "6": "6",
+        "7": "7",
+        "8": "8",
+        "9": "9",
+        "10": "10",
+        "11": "11"
+      },
+      "legacy": true
+    },
+    "wifiChannel5g": {
+      "group": "wireless",
+      "type": "enum",
+      "label": "5 GHz channel",
+      "options": {
+        "": "Keep existing",
+        "auto": "Automatic",
+        "36": "36",
+        "40": "40",
+        "44": "44",
+        "48": "48",
+        "149": "149",
+        "153": "153",
+        "157": "157",
+        "161": "161",
+        "165": "165"
+      },
+      "legacy": true
+    },
+    "wanIPv6": {
+      "group": "wan",
+      "label": "WAN IPv6 address",
+      "type": "ipv6",
+      "placeholder": "2001:db8::2"
+    },
+    "wanIPv6Prefix": {
+      "group": "wan",
+      "label": "WAN IPv6 prefix length",
+      "type": "integer",
+      "min": 1,
+      "max": 128,
+      "placeholder": "64"
+    },
+    "wanIPv6Gateway": {
+      "group": "wan",
+      "label": "WAN IPv6 gateway",
+      "type": "ipv6",
+      "placeholder": "fe80::1"
+    },
+    "wanDns6": {
+      "group": "wanNetwork",
+      "label": "WAN DNS servers (IPv6)",
+      "type": "ipv6list",
+      "max": 6,
+      "placeholder": "2606:4700:4700::1111"
+    },
+    "wifiLayout": {
+      "group": "wireless",
+      "label": "Access point layout",
+      "type": "enum",
+      "options": {
+        "shared": "Shared SSID (all compatible bands)",
+        "split": "Separate SSIDs by band"
+      }
+    }
+  },
+  "preset": {
+    "language": "auto",
+    "hostname": "RustWRT",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "lanIp": "192.168.2.1",
+    "lanPrefix": "24",
+    "ntpEnabled": "1",
+    "logSize": "128",
+    "dhcpLease": "12h",
+    "dnsRebind": "1",
+    "sshPort": "22",
+    "ntpServers": "0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org 3.pool.ntp.org",
+    "theme": "luci-theme-bootstrap",
+    "lanMtu": "1500",
+    "wanMode": "dhcp",
+    "wanMtu": "1500",
+    "dhcpEnabled": "1",
+    "wanDns": "1.1.1.1 1.0.0.1",
+    "dnsDnssec": "0",
+    "lanIPv6": "1",
+    "wanPrefixDelegation": "auto",
+    "wifiSsid": "RustWRT",
+    "wifiCountry": "VN",
+    "httpsRedirect": "0",
+    "flowOffload": "1",
+    "packetSteering": "0",
+    "serviceUpnp": "0",
+    "serviceCloudflared": "0",
+    "wifiEnabled": "0",
+    "wifiEncryption": "psk2",
+    "wifiLayout": "shared",
+    "brandName": "RustWRT"
+  },
+  "x86RootfsSize": "512"
+}
