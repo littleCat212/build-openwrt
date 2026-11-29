@@ -343,6 +343,14 @@
         "1": "Enable"
       }
     },
+    "rootfsExpandSize": {
+      "group": "storage",
+      "label": "Root filesystem size after expansion (MiB or Auto)",
+      "type": "rootfsExpand",
+      "min": 128,
+      "max": 16777216,
+      "placeholder": "Auto"
+    },
     "serviceUpnp": {
       "group": "services",
       "label": "UPnP service",
@@ -514,5 +522,5 @@
     "wifiLayout": "shared",
     "brandName": "RustWRT"
   },
-  "x86RootfsSize": "512"
+  "x86RootfsSize": "128"
 }

@@ -43,6 +43,9 @@ def validate_settings(raw):
             if value not in spec["options"]:invalid()
         elif kind=="integer":
             if not re.fullmatch(r"0|[1-9][0-9]*",value) or len(value)>10 or not spec["min"]<=int(value)<=spec["max"]:invalid()
+        elif kind=="rootfsExpand":
+            if value.lower()=="auto":value="auto"
+            elif not re.fullmatch(r"[1-9][0-9]{0,7}",value) or not spec["min"]<=int(value)<=spec["max"]:invalid()
         elif kind=="ipv4":ipaddress.IPv4Address(value)
         elif kind=="ipv6":ipv6_unicast(value)
         elif kind=="prefix":
@@ -104,10 +107,13 @@ def validate_settings(raw):
         net=ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False);router=int(ipaddress.IPv4Address(out['lanIp']))-int(net.network_address);start=int(out['dhcpStart']);end=start+int(out['dhcpLimit'])-1
         if end>=net.num_addresses-1 or start<=router<=end:raise ValueError("DHCP pool overlaps the router or exceeds the LAN subnet")
     if out.get("dhcpEnabled")=="0" and any(out.get(k) for k in ("dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP pool settings require an enabled DHCP server")
+    if out.get("rootfsExpandSize"):
+        if out.get("rootfsSize","128")!="128" or out.get("rootfsAutoExpand","1")!="1":raise ValueError("Expansion builds require a 128 MiB initial rootfs")
+        out.update(rootfsSize="128",rootfsAutoExpand="1")
     return out
 
 def validate_target_settings(settings,source,target):
-    if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
+    if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1" or settings.get("rootfsExpandSize")) and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
 
 def validate_build_credentials(settings):
@@ -163,6 +169,9 @@ def overlay_customization(overlay,settings):
         service.parent.mkdir(parents=True,exist_ok=True)
         service.write_bytes((Path(__file__).parent/"rootfs-expand.sh").read_bytes())
         service.chmod(0o755)
+        config=overlay/"etc/rustwrt-rootfs-size"
+        config.write_text(settings.get("rootfsExpandSize","auto")+"\n",encoding="ascii")
+        config.chmod(0o644)
         link=overlay/"etc/rc.d/S99rustwrt-rootfs-expand"
         link.parent.mkdir(parents=True,exist_ok=True)
         if not link.is_symlink():link.symlink_to("../init.d/rustwrt-rootfs-expand")
