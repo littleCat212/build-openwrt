@@ -395,7 +395,6 @@
       "type": "enum",
       "label": "Hide SSID",
       "options": {
-        "": "Keep existing",
         "0": "No",
         "1": "Yes"
       },
@@ -406,7 +405,6 @@
       "type": "enum",
       "label": "Client isolation",
       "options": {
-        "": "Keep existing",
         "0": "Disable",
         "1": "Enable"
       },
@@ -417,7 +415,6 @@
       "type": "enum",
       "label": "2.4 GHz channel",
       "options": {
-        "": "Keep existing",
         "auto": "Automatic",
         "1": "1",
         "2": "2",
@@ -438,7 +435,6 @@
       "type": "enum",
       "label": "5 GHz channel",
       "options": {
-        "": "Keep existing",
         "auto": "Automatic",
         "36": "36",
         "40": "40",
@@ -493,7 +489,7 @@
       "label": "Network role",
       "type": "enum",
       "options": {
-        "": "Upstream / router",
+        "router": "Main router",
         "side": "Side router",
         "ap": "Access point (LAN uplink)"
       }
@@ -515,9 +511,8 @@
       "label": "Docker engine",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "sambaSupport": {
@@ -525,9 +520,8 @@
       "label": "Samba 4 server",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "nfsSupport": {
@@ -535,9 +529,8 @@
       "label": "NFS server",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbRtl8152": {
@@ -545,9 +538,8 @@
       "label": "USB Ethernet (Realtek RTL8152/8153)",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbAx88179": {
@@ -555,9 +547,8 @@
       "label": "USB Ethernet (ASIX AX88179)",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbMt76": {
@@ -565,9 +556,8 @@
       "label": "USB Wi-Fi (MediaTek MT76x2U)",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbRtlWifi": {
@@ -575,9 +565,8 @@
       "label": "USB Wi-Fi (Realtek RTL8xxxU)",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbStorage": {
@@ -585,9 +574,8 @@
       "label": "USB storage",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbQmi": {
@@ -595,9 +583,8 @@
       "label": "USB QMI modem",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "usbMbim": {
@@ -605,9 +592,8 @@
       "label": "USB MBIM modem",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
-        "1": "Include packages",
-        "0": "Do not request"
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     },
     "portLayout": {
@@ -615,7 +601,7 @@
       "label": "Ethernet port assignment (x86/64)",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
+        "normal": "No port reassignment",
         "swap": "Swap LAN and WAN",
         "eth0": "Use eth0 as WAN"
       }
@@ -625,8 +611,52 @@
       "label": "IPv6 routing",
       "type": "enum",
       "options": {
-        "": "Keep upstream",
+        "protocol": "IPv6 follows WAN protocol",
         "off": "Disable WAN IPv6 and LAN advertisements"
+      }
+    },
+    "wwanEnabled": {
+      "group": "wireless",
+      "label": "Wi-Fi uplink (WWAN)",
+      "type": "enum",
+      "options": {
+        "0": "Disable",
+        "1": "Enable WPA2 client"
+      }
+    },
+    "wwanRadio": {
+      "group": "wireless",
+      "label": "WWAN radio",
+      "type": "enum",
+      "options": {
+        "radio0": "Radio 0",
+        "radio1": "Radio 1",
+        "radio2": "Radio 2",
+        "radio3": "Radio 3"
+      }
+    },
+    "wwanSsid": {
+      "group": "wireless",
+      "label": "WWAN network name (SSID)",
+      "type": "ssid"
+    },
+    "luciHome": {
+      "group": "webserver",
+      "label": "LuCI landing page",
+      "type": "enum",
+      "options": {
+        "overview": "Status overview",
+        "interfaces": "Network interfaces",
+        "system": "System settings"
+      }
+    },
+    "iptablesSupport": {
+      "group": "services",
+      "type": "enum",
+      "label": "iptables compatibility (nftables backend)",
+      "options": {
+        "0": "No extra packages",
+        "1": "Include packages"
       }
     }
   },
@@ -661,7 +691,21 @@
     "wifiEnabled": "0",
     "wifiEncryption": "psk2",
     "wifiLayout": "shared",
-    "brandName": "RustWRT"
+    "brandName": "RustWRT",
+    "networkRole": "router",
+    "ipv6Routing": "protocol",
+    "dockerSupport": "0",
+    "sambaSupport": "0",
+    "nfsSupport": "0",
+    "usbRtl8152": "0",
+    "usbAx88179": "0",
+    "usbMt76": "0",
+    "usbRtlWifi": "0",
+    "usbStorage": "0",
+    "usbQmi": "0",
+    "usbMbim": "0",
+    "wwanEnabled": "0",
+    "iptablesSupport": "0"
   },
   "x86RootfsSize": "256",
   "packageBundles": {
@@ -698,6 +742,26 @@
     "usbMbim": [
       "kmod-usb-net-cdc-mbim",
       "umbim"
+    ],
+    "iptablesSupport": [
+      "iptables-nft"
     ]
-  }
+  },
+  "wwanProviders": [
+    "wpad-basic-mbedtls",
+    "wpad-basic-openssl",
+    "wpad-basic-wolfssl",
+    "wpad-mbedtls",
+    "wpad-openssl",
+    "wpad-wolfssl",
+    "wpad-mesh-mbedtls",
+    "wpad-mesh-openssl",
+    "wpad-mesh-wolfssl",
+    "wpad",
+    "wpad-basic",
+    "wpa-supplicant",
+    "wpa-supplicant-mbedtls",
+    "wpa-supplicant-openssl",
+    "wpa-supplicant-wolfssl"
+  ]
 }

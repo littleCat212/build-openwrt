@@ -4,6 +4,20 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization
 class CustomizationTests(unittest.TestCase):
+    def test_wwan_and_luci_landing(self):
+        good={"wwanEnabled":"1","wwanRadio":"radio0","wwanSsid":"Fixture 'test'","wwanPsk":"a"*64,"networkRole":"router","luciHome":"interfaces"}
+        self.assertEqual(validate_settings(good),good)
+        for changes in ({"wwanRadio":"../evil"},{"networkRole":"ap"},{"wwanEnabled":"0"}):
+            with self.assertRaises(ValueError):validate_settings({**good,**changes})
+        with self.assertRaises(ValueError):validate_feature_packages(good,{"luci"})
+        validate_feature_packages(good,{"luci","wpad-basic-mbedtls","uhttpd"})
+        with tempfile.TemporaryDirectory() as tmp:
+            p=overlay_customization(Path(tmp),good);text=p.read_text()
+            self.assertIn("network.wwan.proto=dhcp",text)
+            self.assertIn("wireless.rustwrt_wwan.mode=sta",text)
+            self.assertIn("firewall.$zone.network=wwan",text)
+            self.assertIn("admin/network/network",text)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(p)],check=True)
     def test_guarded_port_layout_and_ipv6(self):
         good={"portLayout":"eth0","ipv6Routing":"off","lanIPv6":"0","wanMode":"dhcp"}
         validate_target_settings(validate_settings(good),"kwrt","x86/64")

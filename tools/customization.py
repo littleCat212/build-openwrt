@@ -2,7 +2,7 @@
 import ipaddress,json,re,shlex,secrets
 from pathlib import Path
 CONFIG=json.loads((Path(__file__).resolve().parents[1]/"public/customization.json").read_text(encoding="utf8"))
-FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken"}
+FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk"}
 def ipv6_unicast(value):
     if not re.fullmatch(r"[0-9A-Fa-f:]+",value):raise ValueError("Invalid IPv6 address")
     address=ipaddress.IPv6Address(value)
@@ -91,14 +91,19 @@ def validate_settings(raw):
         if not re.fullmatch(r"[A-Za-z0-9_+/-]{20,2048}={0,2}",value):raise ValueError("Invalid Cloudflared tunnel token")
         if out.get("serviceCloudflared")!="1":raise ValueError("Cloudflared token requires enabled service")
         out["cloudflaredToken"]=value
-    if out.get("portLayout") and out.get("networkRole"):raise ValueError("Ethernet port assignment requires router mode")
+    if out.get("portLayout") in ("swap","eth0") and out.get("networkRole") in ("side","ap"):raise ValueError("Ethernet port assignment requires router mode")
     if out.get("ipv6Routing")=="off" and (out.get("wanMode") in ("dhcpv6","static6") or out.get("lanIPv6")!="0"):raise ValueError("Disable LAN IPv6 advertisements and select a non-IPv6-only WAN mode")
+    if out.get("wwanEnabled")=="1" and (not out.get("wwanSsid") or not out.get("wwanRadio") or out.get("networkRole") in ("side","ap")):raise ValueError("WWAN requires a radio, SSID and router mode")
+    if out.get("wwanEnabled")!="1" and (out.get("wwanSsid") or out.get("wwanRadio")):raise ValueError("Enable WWAN before setting radio or SSID")
+    if value:=raw.get("wwanPsk"):
+        if not re.fullmatch(r"[a-f0-9]{64}",value):raise ValueError("Invalid WWAN key")
+        out["wwanPsk"]=value
     if out.get("lanGateway"):
         if not out.get("lanIp"):raise ValueError("LAN gateway requires a static LAN address")
         n=ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False);g=ipaddress.IPv4Address(out["lanGateway"])
         if g not in n or g in (n.network_address,n.broadcast_address,ipaddress.IPv4Address(out["lanIp"])):raise ValueError("LAN gateway must be a distinct host in the LAN subnet")
     if out.get("lanDns") and not out.get("lanGateway"):raise ValueError("LAN upstream DNS requires a LAN gateway")
-    if out.get("networkRole") and (not out.get("lanGateway") or out.get("wanMode")!="none" or out.get("dhcpEnabled")!="0" or out.get("lanIPv6")!="0"):raise ValueError("Side router and access point require LAN gateway, disabled WAN, DHCP and LAN IPv6 advertisements")
+    if out.get("networkRole") in ("side","ap") and (not out.get("lanGateway") or out.get("wanMode")!="none" or out.get("dhcpEnabled")!="0" or out.get("lanIPv6")!="0"):raise ValueError("Side router and access point require LAN gateway, disabled WAN, DHCP and LAN IPv6 advertisements")
     if out.get("wanMode")=="static6":
         if not all(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")) or ipv6_unicast(out["wanIPv6"])==ipv6_unicast(out["wanIPv6Gateway"]):raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
     elif any(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")):raise ValueError("Select Static IPv6 before entering IPv6 addresses")
@@ -124,11 +129,12 @@ def validate_settings(raw):
     return out
 
 def validate_target_settings(settings,source,target):
-    if settings.get("portLayout") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Ethernet port assignment is limited to x86/64")
+    if settings.get("portLayout") in ("swap","eth0") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Ethernet port assignment is limited to x86/64")
     if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1" or settings.get("rootfsExpandSize")) and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
 
 def validate_build_credentials(settings):
+    if (settings.get("wwanEnabled")=="1")!=bool(settings.get("wwanPsk")):raise ValueError("WWAN requires its WPA2 key")
     if settings.get("wanMode")=="pppoe" and not (settings.get("wanUsername") and settings.get("wanPassword")):raise ValueError("Enter PPPoE username and password")
     active=bool(settings.get("wifiEncryption"))
     psk=active and settings.get("wifiEncryption")=="psk2"
@@ -145,6 +151,8 @@ def validate_build_credentials(settings):
 
 def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
+    if settings.get("wwanEnabled")=="1" and not set(CONFIG["wwanProviders"]).intersection(selected):raise ValueError("WWAN requires a WPA supplicant package")
+    if settings.get("luciHome") and not any(is_luci(p) for p in selected):raise ValueError("LuCI landing page requires LuCI")
     for key,names in CONFIG.get("packageBundles",{}).items():
         if settings.get(key)=="1" and not set(names)<=selected:raise ValueError("Required packages for "+CONFIG["fields"][key]["label"]+": "+", ".join(names))
     if settings.get("rootfsAutoExpand")=="1" and not {"parted","partx-utils","resize2fs"}<=selected:raise ValueError("RootFS expansion requires parted, partx-utils and resize2fs")
@@ -271,7 +279,7 @@ def overlay_customization(overlay,settings):
         existing("network.wan6",[set_value("network.wan6.proto","none"),set_value("network.wan6.auto","0")],"network")
         existing("network.wan",[set_value("network.wan.ipv6","0")],"network")
         existing("network.lan",["uci -q delete network.lan.ip6assign || true","uci -q delete network.lan.ip6hint || true"],"network")
-    if settings.get("portLayout"):
+    if settings.get("portLayout") in ("swap","eth0"):
         # Only swap a verified one-port Ethernet bridge and a distinct physical WAN.
         # On a complex, VLAN, DSA or unknown layout retain the upstream configuration.
         lines.extend([". /lib/functions.sh","rustwrt_swap_ports() {",
@@ -385,6 +393,48 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
 """,encoding="utf8")
         lines.extend(['if [ -x /usr/sbin/lighttpd ] && [ -x /www/cgi-bin/luci ] && uci -q get luci.main >/dev/null && /usr/sbin/lighttpd -t -f /etc/lighttpd/lighttpd.conf >/dev/null 2>&1; then',
             "  uci -q set luci.main.ubuspath=/cgi-bin/luci/admin/ubus", "  uci commit luci", "  rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*", "  /etc/init.d/lighttpd enable", "else", "  [ ! -x /etc/init.d/lighttpd ] || /etc/init.d/lighttpd disable", "  logger -t rustwrt 'Native lighttpd configuration failed; use SSH to recover'", "fi"])
+    if settings.get("wwanEnabled")=="1":
+        radio=settings["wwanRadio"]
+        lines.extend([". /lib/functions.sh","rustwrt_wwan() {",
+            '  [ "$(uci -q get wireless.'+radio+' || true)" = wifi-device ] || return 1',
+            '  [ -x /usr/sbin/wpa_supplicant ] || return 1',
+            '  ! uci -q get network.wwan >/dev/null || return 1',
+            '  ! uci -q get wireless.rustwrt_wwan >/dev/null || return 1',
+            '  local zone count; zone=; count=0',
+            '  rustwrt_find_wan_zone() {',
+            '    local name; config_get name "$1" name',
+            '    [ "$name" = wan ] || return 0',
+            '    zone="$1"; count=$((count+1))',
+            '  }',
+            '  config_load firewall',
+            '  config_foreach rustwrt_find_wan_zone zone',
+            '  [ "$count" = 1 ] || return 1',
+            '  case "$zone" in ""|*[!a-zA-Z0-9_]*) return 1;; esac',
+            '  case "$(uci -q get firewall.$zone.input || true)" in REJECT|DROP|reject|drop) ;; *) return 1;; esac',
+            '  [ "$(uci -q get firewall.$zone.masq || true)" = 1 ] || return 1',
+            '  # Configure a routed DHCP client, never bridge upstream Wi-Fi to LAN.',
+
+            '  if ! { uci -q set network.wwan=interface &&',
+            '    uci -q set network.wwan.proto=dhcp &&',
+            '    uci -q set network.wwan.metric=20 &&',
+            '    uci -q set wireless.rustwrt_wwan=wifi-iface &&',
+            '    '+set_value("wireless.rustwrt_wwan.device",radio)+' &&',
+            '    uci -q set wireless.rustwrt_wwan.mode=sta &&',
+            '    uci -q set wireless.rustwrt_wwan.network=wwan &&',
+            '    '+set_value("wireless.rustwrt_wwan.ssid",settings["wwanSsid"])+' &&',
+            '    uci -q set wireless.rustwrt_wwan.encryption=psk2 &&',
+            '    '+set_value("wireless.rustwrt_wwan.key",settings["wwanPsk"])+' &&',
+            '    uci -q set wireless.'+radio+'.disabled=0 &&',
+            '    uci -q add_list "firewall.$zone.network=wwan"; }; then',
+            '    uci -q revert network; uci -q revert wireless; uci -q revert firewall; return 1',
+            '  fi','  uci commit firewall && uci commit network && uci commit wireless',
+            '}','rustwrt_wwan || logger -t rustwrt "WWAN skipped: required radio, supplicant or WAN firewall zone unavailable"'])
+    if settings.get("luciHome"):
+        route={"overview":"admin/status/overview","interfaces":"admin/network/network","system":"admin/system/system"}[settings["luciHome"]]
+        # Only replace the stock index redirect; leave nonstandard vendor portals intact.
+        lines.extend(['if [ -f /www/index.html ] && [ ! -L /www/index.html ] && [ "$(wc -c < /www/index.html)" -lt 2048 ] && grep -q "/cgi-bin/luci" /www/index.html && grep -qi "http-equiv=.*refresh" /www/index.html; then',
+            '  printf %s '+shlex.quote('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/cgi-bin/luci/'+route+'"><a href="/cgi-bin/luci/'+route+'">LuCI</a>')+' > /www/index.html',
+            'fi'])
     lines.append("exit 0")
-    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken")) else 0o755)
+    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk")) else 0o755)
     return path
