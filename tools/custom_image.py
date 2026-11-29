@@ -76,8 +76,7 @@ def main():
     for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken"):
         if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
     image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target)
-    if source=="kwrt" or (image_types and not any(t.startswith("ext4-") for t in image_types)):
-        # Kwrt native ext4 online expansion failed in VM validation. Keep fixed rootfs.
+    if image_types and not any(t.startswith("ext4-") for t in image_types):
         settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     thirdparty=os.environ.get("FW_THIRDPARTY","")
     if thirdparty not in ("","1") or (source=="kwrt" and thirdparty):raise ValueError("Invalid third-party feed selection")
