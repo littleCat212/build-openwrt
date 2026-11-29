@@ -1,5 +1,6 @@
 """Public GitHub runner: fetch private job, build without credentials in logs, upload private files."""
-import hashlib,json,os,re,subprocess,sys,tempfile
+import hashlib,json,os,re,subprocess,sys,tempfile,time
+from safe_build_log import SafeBuildLog
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -8,10 +9,10 @@ ROOT=Path(__file__).resolve().parents[1]
 STATE=Path(os.environ["RUNNER_TEMP"])/"rustwrt-public-job"
 CHUNK=16*1024*1024
 
-def api(action,id="",data=b"",index=None,file=None):
+def api(action,id="",data=b"",index=None,file=None,timeout=120):
     url=BASE+"?action="+action+("&id="+id if id else "")+("&index="+str(index) if index is not None else "")+("&file="+str(file) if file is not None else "")
     req=Request(url,data=data,headers={"Authorization":"Bearer "+os.environ["BUILD_RUNNER_SECRET"].strip(),"Content-Type":"application/octet-stream","User-Agent":"RustWRT-Public-Builder/1.0"},method="POST")
-    with urlopen(req,timeout=120) as r:return json.load(r)
+    with urlopen(req,timeout=timeout) as r:return json.load(r)
 
 def claim():
     job=api("claim")
@@ -32,8 +33,39 @@ def build():
     # Isolate package execution from the GitHub runner and its secrets. The container
     # receives only the current request and an empty output directory, not runner state.
     command=["docker","run","--rm","--init","--user",f"{os.getuid()}:{os.getgid()}","--security-opt","no-new-privileges", "--mount",f"type=bind,src={ROOT},dst=/src,readonly", "--mount",f"type=bind,src={STATE/'job.json'},dst=/request/job.json,readonly", "--mount",f"type=bind,src={output},dst=/output", "--env","RUNNER_TEMP=/tmp", "rustwrt-builder:local","python3","/src/tools/public_runner.py","container-build"]
-    with (STATE/"build.log").open("wb") as log:
-        subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=3200)
+    job=json.loads((STATE/"job.json").read_text())
+    safe=SafeBuildLog()
+    last_sent=0
+    def publish():
+        nonlocal last_sent
+        if len(safe.events)==last_sent:return
+        (STATE/"safe-log.json").write_text(json.dumps(safe.events),encoding="ascii")
+        try:
+            api("log",job["id"],json.dumps(safe.events).encode(),timeout=4)
+            last_sent=len(safe.events)
+        except Exception:
+            pass  # A telemetry outage must not fail firmware generation.
+    raw=STATE/"build.log"
+    with raw.open("wb") as log, raw.open("rb") as reader:
+        process=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
+        deadline=time.monotonic()+3200
+        try:
+            while True:
+                safe.feed(reader.read(262144))
+                publish()
+                if process.poll() is not None:
+                    while data:=reader.read(262144):safe.feed(data)
+                    safe.feed(b"\n")
+                    publish()
+                    if process.returncode:raise subprocess.CalledProcessError(process.returncode,command)
+                    break
+                if time.monotonic()>=deadline:raise subprocess.TimeoutExpired(command,3200)
+                time.sleep(3)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:process.wait(timeout=10)
+                except subprocess.TimeoutExpired:process.kill();process.wait()
     files=output_files()
     if not files or len(files)>128 or sum(f.stat().st_size for f in files)>32*CHUNK:raise ValueError("Output limit")
 
@@ -60,6 +92,12 @@ def finish(success):
     job=json.loads((STATE/"job.json").read_text());id=job["id"]
     if not success:report_failure(id,failure_code(STATE/"build.log"));return
     try:
+        # Only the sanitized snapshot is used; never upload build.log.
+        try:
+            snapshot=json.loads((STATE/"safe-log.json").read_text())
+            if len(snapshot)<256:
+                api("log",id,json.dumps(snapshot+["upload"]).encode(),timeout=4)
+        except Exception:pass
         files=[]
         for index,path in enumerate(output_files()):
             h=hashlib.sha256();parts=0;size=0

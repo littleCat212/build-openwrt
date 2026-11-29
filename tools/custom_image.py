@@ -16,6 +16,7 @@ PHASE="validation"
 def phase(value):
     global PHASE
     PHASE=value
+    print("RUSTWRT_PHASE:"+value,flush=True)
 
 PKG=re.compile(r"-?[A-Za-z0-9][A-Za-z0-9_.+-]{0,95}\Z")
 def validate(source,version,target,profile,packages):
@@ -40,6 +41,7 @@ def download(url,path,expected):
             if size>2*1024**3: raise ValueError("ImageBuilder archive too large")
             h.update(b);f.write(b)
     if h.hexdigest()!=expected: raise ValueError("ImageBuilder SHA-256 mismatch")
+    print("RUSTWRT_PHASE:verified",flush=True)
 def validate_webserver_manifest(mode,text):
     # Both APK --manifest and OPKG list-installed expose package name first.
     names=set(re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.+-]*)\s+(?:-\s+)?[0-9][^\r\n]*$",text))

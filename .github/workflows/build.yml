@@ -33,6 +33,8 @@ jobs:
       - id: image
         name: Build firmware privately
         if: steps.claim.outputs.claimed == 'true'
+        env:
+          BUILD_RUNNER_SECRET: ${{ secrets.BUILD_RUNNER_SECRET }}
         run: python3 tools/public_runner.py build
       - name: Upload private result
         if: always() && steps.claim.outputs.claimed == 'true'
