@@ -107,7 +107,7 @@ def validate_settings(raw):
     return out
 
 def validate_target_settings(settings,source,target):
-    if settings.get("rootfsSize") and (target!="x86/64" or source not in ("openwrt","immortalwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
+    if settings.get("rootfsSize") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
 
 def validate_build_credentials(settings):
