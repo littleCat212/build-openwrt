@@ -7,6 +7,8 @@ from catalog import load_config,get,safe,VERSION
 from rustwrt_feed import configure
 from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
+from kwrt_ext4 import enable_kwrt_ext4,require_ext4_images
+from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization,validate_build_credentials
 
 PHASE="validation"
@@ -73,6 +75,10 @@ def main():
     settings=validate_build_credentials(validate_settings(raw_settings or ""))
     for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken"):
         if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
+    image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target)
+    if source=="kwrt" or (image_types and not any(t.startswith("ext4-") for t in image_types)):
+        # Kwrt native ext4 online expansion failed in VM validation. Keep fixed rootfs.
+        settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     thirdparty=os.environ.get("FW_THIRDPARTY","")
     if thirdparty not in ("","1") or (source=="kwrt" and thirdparty):raise ValueError("Invalid third-party feed selection")
     base,packages=validate(source,version,target,profile,packages)
@@ -98,6 +104,7 @@ def main():
         subprocess.run(["tar","-xf",str(archive),"-C",str(unpack),"--no-same-owner"],check=True)
         folders=[f for f in unpack.iterdir() if f.is_dir() and (f/"Makefile").is_file()]
         if len(folders)!=1:raise ValueError("Unexpected ImageBuilder layout")
+        ext4_enabled=not image_types and enable_kwrt_ext4(folders[0],source,target,settings)
         staged=work/"output"
         overlay=work/"files"
         phase("feed")
@@ -115,11 +122,28 @@ def main():
             validate_webserver_manifest(settings["webserver"],manifest.stdout)
         else:subprocess.run(command,cwd=folders[0],check=True,timeout=1200)
         phase("image")
-        run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))
-        if not staged.is_dir():raise ValueError("No ImageBuilder output directory")
+        if image_types:
+            staged.mkdir()
+            for index,group in enumerate(build_groups(image_types)):
+                set_config(folders[0],group,source,target)
+                group_out=work/("selected-"+str(index))
+                run_image(folders[0],profile,packages,group_out,overlay,settings.get("rootfsSize"))
+                validate_generated(group_out,group)
+                for path in group_out.rglob("*"):
+                    if not path.is_file() or path.is_symlink():continue
+                    if image_kind(path.name) in group:
+                        shutil.copy2(path,staged/path.name)
+                    elif path.name.endswith((".manifest",".buildinfo")) and index==0:
+                        shutil.copy2(path,staged/path.name)
+            validate_generated(staged,image_types)
+        else:
+            run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))
+            if not staged.is_dir():raise ValueError("No ImageBuilder output directory")
+            if ext4_enabled:require_ext4_images(staged)
         phase("export")
         images=export_images(staged,a.output)
     result={"brand":branding["brand"],"branding":branding,"source":source,"version":version,"target":target,"profile":profile,"packageChanges":packages,"imagebuilder":{"name":name,"sha256":digest},"images":images}
+    if image_types:result["imageTypes"]=list(image_types)
     result["rustwrtFeed"]=feed
     result["customization"]={k:v for k,v in settings.items() if k not in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken")}
     (a.output/"build-manifest.json").write_text(json.dumps(result,indent=2),encoding="utf-8")

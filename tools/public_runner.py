@@ -24,6 +24,7 @@ def container_build():
     p=json.loads(Path("/request/job.json").read_text())["payload"]
     env={"PATH":os.environ["PATH"],"HOME":"/tmp","LANG":"C.UTF-8"}
     for k in ("source","version","target","profile","packages","settings","thirdparty"):env["FW_"+k.upper()]=p.get(k,"")
+    env["FW_IMAGE_TYPES"]=p.get("imageTypes","")
     subprocess.run([sys.executable,str(ROOT/"tools/custom_image.py"),"--output","/output"],env=env,check=True,timeout=3100)
 
 def build():
