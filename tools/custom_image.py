@@ -3,7 +3,7 @@ import argparse, hashlib, json, os, re, shutil, subprocess, tempfile, time
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.parse import urlsplit
-from catalog import load_config,get,safe,VERSION
+from catalog import load_config,get,safe,supported_version
 from rustwrt_feed import configure
 from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
@@ -21,7 +21,7 @@ def phase(value):
 PKG=re.compile(r"-?[A-Za-z0-9][A-Za-z0-9_.+-]{0,95}\Z")
 def validate(source,version,target,profile,packages):
     sources={s["id"]:s for s in load_config()["sources"]}
-    if source not in sources or not (version=="25.12" if source=="kwrt" else VERSION.fullmatch(version)) or len(target.split("/"))!=2 or not all(safe(x) for x in target.split("/")) or not safe(profile): raise ValueError("Invalid build target")
+    if source not in sources or not (version=="25.12" if source=="kwrt" else supported_version(version)) or len(target.split("/"))!=2 or not all(safe(x) for x in target.split("/")) or not safe(profile): raise ValueError("Invalid build target")
     names=packages.split()
     if len(names)>128 or any(not PKG.fullmatch(n) for n in names): raise ValueError("Invalid package list")
     return sources[source]["base"]+"/releases/"+version+"/targets/"+target+"/"," ".join(dict.fromkeys(names))

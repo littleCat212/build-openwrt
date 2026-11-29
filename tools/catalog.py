@@ -8,6 +8,9 @@ from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+,-]{0,199}\Z")
 VERSION=re.compile(r"\d+\.\d+\.\d+\Z")
+MIN_FIRMWARE_MAJOR=24
+def supported_version(v):
+    return isinstance(v,str) and bool(VERSION.fullmatch(v)) and int(v.split(".")[0])>=MIN_FIRMWARE_MAJOR
 SHA=re.compile(r"[a-fA-F0-9]{64}\Z")
 def safe(v): return isinstance(v,str) and bool(TOKEN.fullmatch(v)) and v not in (".","..")
 def load_config():
@@ -33,7 +36,7 @@ def get(url):
 def dirs(html):
     return sorted(set(x for x in re.findall(r'href=["\']([^"\']+)/["\']',html) if safe(x)))
 def releases(html,n):
-    versions=sorted((v for v in dirs(html) if VERSION.fullmatch(v)),key=lambda x:tuple(map(int,x.split("."))),reverse=True)
+    versions=sorted((v for v in dirs(html) if supported_version(v)),key=lambda x:tuple(map(int,x.split("."))),reverse=True)
     selected={}
     for v in versions: selected.setdefault(v.rsplit(".",1)[0],v)
     return list(selected.values())[:n]
