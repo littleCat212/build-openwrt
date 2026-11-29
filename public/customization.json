@@ -334,6 +334,15 @@
       "max": 4096,
       "placeholder": "512"
     },
+    "rootfsAutoExpand": {
+      "group": "storage",
+      "label": "Automatically expand ext4 root filesystem on boot",
+      "type": "enum",
+      "options": {
+        "0": "Disable",
+        "1": "Enable"
+      }
+    },
     "serviceUpnp": {
       "group": "services",
       "label": "UPnP service",

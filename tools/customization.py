@@ -107,7 +107,7 @@ def validate_settings(raw):
     return out
 
 def validate_target_settings(settings,source,target):
-    if settings.get("rootfsSize") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
+    if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
 
 def validate_build_credentials(settings):
@@ -127,6 +127,7 @@ def validate_build_credentials(settings):
 
 def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
+    if settings.get("rootfsAutoExpand")=="1" and not {"parted","partx-utils","resize2fs"}<=selected:raise ValueError("RootFS expansion requires parted, partx-utils and resize2fs")
     if settings.get("wifiEncryption") in ("sae","sae-mixed") and not any(re.fullmatch(r"(?:wpad|hostapd)(?:-basic|-mesh)?-(?:mbedtls|openssl|wolfssl)",p) for p in selected):raise ValueError("WPA3 requires a SAE-capable wpad or hostapd package")
     for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(settings.get("wanMode"),()):
         if package not in selected:raise ValueError("WAN protocol requires "+package)
@@ -157,6 +158,14 @@ def overlay_customization(overlay,settings):
                 if not settings.get(key):settings[key]=secrets.token_hex(32)
         elif settings.get("wifiEncryption") in ("sae","sae-mixed") and not settings.get("wifiPassphrase"):settings["wifiPassphrase"]=secrets.token_urlsafe(24)
 
+    if settings.get("rootfsAutoExpand")=="1":
+        service=overlay/"etc/init.d/rustwrt-rootfs-expand"
+        service.parent.mkdir(parents=True,exist_ok=True)
+        service.write_bytes((Path(__file__).parent/"rootfs-expand.sh").read_bytes())
+        service.chmod(0o755)
+        link=overlay/"etc/rc.d/S99rustwrt-rootfs-expand"
+        link.parent.mkdir(parents=True,exist_ok=True)
+        if not link.is_symlink():link.symlink_to("../init.d/rustwrt-rootfs-expand")
     if not settings:return None
     lines=["#!/bin/sh","# RustWRT structured first-boot settings. No arbitrary user script.","set -e"]
     def set_value(key,value):return "uci -q set "+shlex.quote(key+"="+value)
