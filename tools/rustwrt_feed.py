@@ -12,6 +12,26 @@ def read_config():
     if c["base"]!="https://rustwrt.pages.dev":raise ValueError("Invalid RustWRT origin")
     return c
 
+def normalize_kwrt_repositories(text,version,arch):
+    # Kwrt distributes ImageBuilders with server-local paths. Translate only
+    # the exact release/architecture paths; keep the local ImageBuilder feed.
+    if version!="25.12" or not re.fullmatch(r"[A-Za-z0-9_+-]+",arch):raise ValueError("Invalid Kwrt repository target")
+    prefix="file://www/wwwroot/dl.openwrt.ai/releases/"+version+"/"
+    remote="https://dl.openwrt.ai/releases/"+version+"/"
+    lines=[]
+    for line in text.splitlines():
+        m=re.fullmatch(r"(\s*src(?:/gz)?\s+)([A-Za-z0-9_-]+)(\s+)(\S+)(\s*)",line)
+        if m:
+            url=m[4]
+            if url.startswith(prefix):
+                path=url[len(prefix):]
+                valid=re.fullmatch(r"targets/[A-Za-z0-9_.+-]+/[A-Za-z0-9_.+-]+/[A-Za-z0-9_.+-]+",path) or re.fullmatch(r"packages/"+re.escape(arch)+r"/[A-Za-z0-9_-]+",path)
+                if not valid or any(x in (".","..") for x in path.split("/")):raise ValueError("Invalid Kwrt repository path")
+                line=m[1]+m[2]+m[3]+remote+path+m[5]
+            elif url.startswith("file:") and url!="file:packages":raise ValueError("Unexpected Kwrt local repository")
+        lines.append(line)
+    return "\n".join(lines)+"\n"
+
 def feed_spec(source,version,arch,repo_text,group="rustwrt"):
     if group not in ("rustwrt","thirdparty"):raise ValueError("Invalid feed group")
     if source not in ("openwrt","immortalwrt","kwrt"):return None
@@ -19,7 +39,7 @@ def feed_spec(source,version,arch,repo_text,group="rustwrt"):
     if (source!="kwrt" and not re.fullmatch(r"\d+\.\d+\.\d+",version)) or not re.fullmatch(r"[A-Za-z0-9_+-]+",arch):raise ValueError("Invalid RustWRT target")
     c=read_config()
     root=f'{c["base"]}/releases/{version}/packages/{arch}/{group}/'
-    if re.search(r"(?m)^\s*src/gz\s+",repo_text):
+    if re.search(r"(?m)^\s*src/gz\s+",repo_text) or (source=="kwrt" and re.search(r"(?m)^\s*src\s+kwrt_[A-Za-z0-9_-]+\s+",repo_text)):
         return {"format":"ipk","root":root,"entry":"src/gz "+("rustwrt" if group=="rustwrt" else "rustwrt_thirdparty")+" "+root.rstrip("/"),"index":"Packages.gz","keyName":c["opkgFingerprint"],"key":c["opkgPublicKey"],"keyDir":"etc/opkg/keys","repoPath":"etc/opkg/customfeeds.conf"}
     if source=="kwrt":raise ValueError("Kwrt requires native IPK repositories")
     if re.search(r"(?m)^https://\S+/packages\.adb\s*$",repo_text):
@@ -42,6 +62,7 @@ def configure(folder,overlay,source,version,arch,group="rustwrt"):
     repositories=folder/"repositories.conf"
     if not repositories.is_file():repositories=folder/"repositories"
     text=repositories.read_text(encoding="utf-8")
+    if source=="kwrt":text=normalize_kwrt_repositories(text,version,arch)
     spec=feed_spec(source,version,arch,text,group)
     if spec is None:return None
     keys=folder/"keys";keys.mkdir(exist_ok=True)
