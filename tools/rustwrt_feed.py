@@ -38,7 +38,11 @@ def feed_spec(source,version,arch,repo_text,group="rustwrt"):
     if source=="kwrt" and (version!="25.12" or group!="rustwrt"):raise ValueError("Unsupported Kwrt RustWRT feed")
     if (source!="kwrt" and not re.fullmatch(r"\d+\.\d+\.\d+",version)) or not re.fullmatch(r"[A-Za-z0-9_+-]+",arch):raise ValueError("Invalid RustWRT target")
     c=read_config()
-    root=f'{c["base"]}/releases/{version}/packages/{arch}/{group}/'
+    # Firmware and native upstream paths retain the exact release. RustWRT
+    # generic feeds use the signed major.minor series (no patch-specific fallback).
+    branch=".".join(version.split(".")[:2])
+    if int(branch.split(".")[0])<24:raise ValueError("Unsupported firmware series")
+    root=f'{c["base"]}/releases/{branch}/packages/{arch}/{group}/'
     if re.search(r"(?m)^\s*src/gz\s+",repo_text) or (source=="kwrt" and re.search(r"(?m)^\s*src\s+kwrt_[A-Za-z0-9_-]+\s+",repo_text)):
         return {"format":"ipk","root":root,"entry":"src/gz "+("rustwrt" if group=="rustwrt" else "rustwrt_thirdparty")+" "+root.rstrip("/"),"index":"Packages.gz","keyName":c["opkgFingerprint"],"key":c["opkgPublicKey"],"keyDir":"etc/opkg/keys","repoPath":"etc/opkg/customfeeds.conf"}
     if source=="kwrt":raise ValueError("Kwrt requires native IPK repositories")
