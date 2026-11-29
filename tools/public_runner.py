@@ -1,6 +1,6 @@
 """Public GitHub runner: fetch private job, build without credentials in logs, upload private files."""
 import hashlib,json,os,re,subprocess,sys,tempfile,time
-from safe_build_log import SafeBuildLog
+from safe_build_log import SafeBuildLog,append_event
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -41,13 +41,14 @@ def build():
     except (TypeError,ValueError,AttributeError):
         private_values=[]
     safe=SafeBuildLog(private_values)
+    (STATE/"log-start").write_text(str(safe.started),encoding="ascii")
     last_sent=0
     def publish():
         nonlocal last_sent
-        if safe.seq==last_sent:return
-        (STATE/"safe-log.json").write_text(json.dumps(safe.snapshot()),encoding="ascii")
+        if not safe.seq or safe.seq==last_sent:return
+        (STATE/"safe-log.json").write_text(json.dumps(safe.snapshot(),separators=(",",":")),encoding="ascii")
         try:
-            api("log",job["id"],json.dumps(safe.snapshot()).encode(),timeout=4)
+            api("log",job["id"],json.dumps(safe.snapshot(),separators=(",",":")).encode(),timeout=4)
             last_sent=safe.seq
         except Exception:
             pass  # A telemetry outage must not fail firmware generation.
@@ -92,31 +93,57 @@ def failure_code(path):
 
 def report_failure(id,code):
     if code not in FAILURES:code="unknown"
+    try:
+        snapshot=json.loads((STATE/"safe-log.json").read_text())
+        if snapshot.get("v")!=3:raise ValueError()
+        started=float((STATE/"log-start").read_text())
+    except Exception:
+        snapshot={"v":3,"seq":0,"events":[]};started=time.monotonic()
+    try:
+        append_event(snapshot,time.monotonic()-started,"failure",code)
+        api("log",id,json.dumps(snapshot,separators=(",",":")).encode(),timeout=4)
+    except Exception:pass
     api("fail",id,json.dumps({"code":code}).encode());print("Build failure category:",code,flush=True)
 
 def finish(success):
     job=json.loads((STATE/"job.json").read_text());id=job["id"]
     if not success:report_failure(id,failure_code(STATE/"build.log"));return
     try:
-        # Only the sanitized snapshot is used; never upload build.log.
+        # Upload telemetry is derived exclusively from acknowledged byte counts.
+        snapshot=None
         try:
             snapshot=json.loads((STATE/"safe-log.json").read_text())
-            if isinstance(snapshot,dict) and snapshot.get("v")==2:
-                snapshot["events"]=(snapshot["events"]+["upload"])[-512:]
-                snapshot["seq"]+=1
-                api("log",id,json.dumps(snapshot).encode(),timeout=4)
-            elif isinstance(snapshot,list) and len(snapshot)<256:
-                api("log",id,json.dumps(snapshot+["upload"]).encode(),timeout=4)
-        except Exception:pass
+            if snapshot.get("v")!=3:snapshot=None
+            started=float((STATE/"log-start").read_text())
+        except Exception:snapshot=None;started=time.monotonic()
+        try:(STATE/"log-start").write_text(str(started),encoding="ascii")
+        except OSError:pass
+        def emit(*event):
+            nonlocal snapshot
+            if snapshot is None:snapshot={"v":3,"seq":0,"events":[]}
+            append_event(snapshot,time.monotonic()-started,*event)
+            try:
+                (STATE/"safe-log.json").write_text(json.dumps(snapshot,separators=(",",":")),encoding="ascii")
+                api("log",id,json.dumps(snapshot,separators=(",",":")).encode(),timeout=4)
+            except Exception:pass
+        paths=output_files()
+        total=sum(path.stat().st_size for path in paths);sent=0
+        emit("upload")
+        began=time.monotonic();last=began
         files=[]
-        for index,path in enumerate(output_files()):
+        for index,path in enumerate(paths):
             h=hashlib.sha256();parts=0;size=0
             with path.open("rb") as f:
                 while data:=f.read(CHUNK):
-                    api("file-part",id,data,parts,index);parts+=1;size+=len(data);h.update(data)
+                    api("file-part",id,data,parts,index);parts+=1;size+=len(data);h.update(data);sent+=len(data)
+                    now=time.monotonic()
+                    if now-last>=3 or sent==total:
+                        emit("upload_bytes",sent,total,min(2147483648,int(sent/max(.001,now-began))))
+                        last=now
             meta={"index":index,"name":path.name,"size":size,"sha256":h.hexdigest()}
             api("file-finish",id,json.dumps(dict(meta,parts=parts)).encode(),file=index)
             files.append(meta)
+        emit("upload_done",len(files),sent,0)
         api("files-finish",id,json.dumps(files).encode())
     except Exception:
         try:report_failure(id,"upload")

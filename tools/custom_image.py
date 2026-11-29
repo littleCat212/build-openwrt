@@ -33,13 +33,22 @@ def builder(checksums):
     if len(matches)!=1: raise ValueError("Exactly one Linux x86-64 ImageBuilder expected")
     return matches[0]
 def download(url,path,expected):
-    h=hashlib.sha256();size=0
+    h=hashlib.sha256();size=0;started=time.monotonic();last=0
+    print("RUSTWRT_EVENT:download",flush=True)
     with urlopen(Request(url,headers={"User-Agent":"RustWRT-Firmware-Selector"}),timeout=120) as r,path.open("wb") as f:
         if urlsplit(r.url).netloc!=urlsplit(url).netloc: raise ValueError("Unexpected redirect")
+        try:total=int(r.headers.get("Content-Length",0))
+        except (TypeError,ValueError):total=0
+        if not 0<total<=2*1024**3:total=0
         while b:=r.read(1024*1024):
             size+=len(b)
             if size>2*1024**3: raise ValueError("ImageBuilder archive too large")
             h.update(b);f.write(b)
+            now=time.monotonic()
+            if now-last>=2:
+                print(f"RUSTWRT_METRIC:fetch:{size}:{total if total>=size else 0}:{min(2147483648,int(size/max(.001,now-started)))}",flush=True)
+                last=now
+    if size:print(f"RUSTWRT_METRIC:fetch:{size}:{size}:{min(2147483648,int(size/max(.001,time.monotonic()-started)))}",flush=True)
     if h.hexdigest()!=expected: raise ValueError("ImageBuilder SHA-256 mismatch")
     print("RUSTWRT_PHASE:verified",flush=True)
 def validate_webserver_manifest(mode,text):
@@ -65,6 +74,7 @@ def run_image(folder,profile,packages,output,overlay=None,rootfs_size=None):
             return
         except subprocess.CalledProcessError:
             if attempt: raise
+            print("RUSTWRT_EVENT:retry",flush=True)
             print("ImageBuilder failed; retrying once with the same verified archive and package cache",flush=True)
             if output.exists(): shutil.rmtree(output)
             time.sleep(3)
@@ -102,7 +112,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rustwrt-image-") as temp:
         work=Path(temp);archive=work/name;download(base+name,archive,digest)
         unpack=work/"unpacked";unpack.mkdir()
+        print("RUSTWRT_EVENT:extract",flush=True)
         subprocess.run(["tar","-xf",str(archive),"-C",str(unpack),"--no-same-owner"],check=True)
+        print("RUSTWRT_EVENT:extracted",flush=True)
         folders=[f for f in unpack.iterdir() if f.is_dir() and (f/"Makefile").is_file()]
         if len(folders)!=1:raise ValueError("Unexpected ImageBuilder layout")
         ext4_enabled=not image_types and enable_kwrt_ext4(folders[0],source,target,settings)
@@ -111,6 +123,7 @@ def main():
         phase("feed")
         feed=configure(folders[0],overlay,source,version,metadata["arch_packages"]) or {}
         if thirdparty=="1":feed["thirdparty"]=configure(folders[0],overlay,source,version,metadata["arch_packages"],"thirdparty")
+        print("RUSTWRT_EVENT:feeds_ready",flush=True)
         phase("configuration")
         branding=overlay_branding(overlay,source,version,target,profile,settings.get("brandName","RustWRT"))
         overlay_customization(overlay,settings)
@@ -121,15 +134,19 @@ def main():
         print(manifest.stdout,flush=True);manifest.check_returncode()
         validate_webserver_manifest(settings.get("webserver"),manifest.stdout)
         # Only names in the resolved manifest and validated selection can appear in public install events.
-        known=set(resolved)
-        known.update(re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.+-]{0,95})\s+(?:-\s+)?[0-9][^\r\n]*$",manifest.stdout))
+        manifest_names=set(re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.+-]{0,95})\s+(?:-\s+)?[0-9][^\r\n]*$",manifest.stdout))
+        if manifest_names:print(f"RUSTWRT_METRIC:resolved:{len(manifest_names)}:0:0",flush=True)
+        known=set(resolved)|manifest_names
         for package in sorted(known):
             if PKG.fullmatch(package) and not package.startswith("-"):
                 print("RUSTWRT_LOG_PACKAGE:"+package,flush=True)
         phase("image")
+        if settings.get("rootfsSize"):print(f"RUSTWRT_METRIC:rootfs:{int(settings['rootfsSize'])}:0:0",flush=True)
         if image_types:
             staged.mkdir()
-            for index,group in enumerate(build_groups(image_types)):
+            groups=build_groups(image_types)
+            for index,group in enumerate(groups):
+                print(f"RUSTWRT_METRIC:group:{index+1}:{len(groups)}:0",flush=True)
                 set_config(folders[0],group,source,target)
                 group_out=work/("selected-"+str(index))
                 run_image(folders[0],profile,packages,group_out,overlay,settings.get("rootfsSize"))
@@ -147,6 +164,8 @@ def main():
             if ext4_enabled:require_ext4_images(staged)
         phase("export")
         images=export_images(staged,a.output)
+        outputs=[p for p in a.output.rglob("*") if p.is_file() and not p.is_symlink()]
+        if outputs:print(f"RUSTWRT_METRIC:images:{len(outputs)}:{sum(p.stat().st_size for p in outputs)}:0",flush=True)
     result={"brand":branding["brand"],"branding":branding,"source":source,"version":version,"target":target,"profile":profile,"packageChanges":packages,"imagebuilder":{"name":name,"sha256":digest},"images":images}
     if image_types:result["imageTypes"]=list(image_types)
     result["rustwrtFeed"]=feed
