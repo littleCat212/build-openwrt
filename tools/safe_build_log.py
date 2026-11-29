@@ -1,18 +1,21 @@
 """Bounded typed progress snapshots. No raw builder output leaves the runner."""
 import json,re,time
-MAX_EVENTS=512
+MAX_EVENTS=2048
 PHASES={b"validation",b"source",b"feed",b"configuration",b"packages",b"image",b"export",b"verified"}
-FIXED={b"download",b"extract",b"extracted",b"feeds_ready",b"retry",b"partition",b"filesystem_ext4",b"filesystem_squashfs"}
+FIXED={b"download",b"extract",b"extracted",b"feeds_ready",b"retry",b"partition",b"filesystem_ext4",b"filesystem_squashfs",b"manifest_done",b"image_done",b"image_start",b"export_done",b"build_start",b"rootfs_finalize",b"package_install",b"package_reload",b"image_assemble"}
 NAME=rb"[A-Za-z0-9][A-Za-z0-9_.+-]{0,95}"
 VERSION=rb"[A-Za-z0-9][A-Za-z0-9_.+~:=-]{0,95}"
-INSTALL=re.compile(rb"^(?:\(([0-9]{1,6})/([0-9]{1,6})\) )?Installing ("+NAME+rb") \(("+VERSION+rb")\)(?: to [A-Za-z0-9_-]{1,32}\.\.\.)?\s*$")
-CONFIGURE=re.compile(rb"^Configuring ("+NAME+rb")\.\s*$")
+INSTALL=re.compile(rb"^\s*(?:\(([0-9]{1,6})/([0-9]{1,6})\) )?Installing ("+NAME+rb") \(("+VERSION+rb")\)(?: to [A-Za-z0-9_-]{1,32}\.\.\.)?\s*$")
+CONFIGURE=re.compile(rb"^\s*Configuring ("+NAME+rb")\.\s*$")
+DOWNLOAD=re.compile(rb"^\s*Downloading (?:https?://|file://)[^\s]+/([A-Za-z0-9_.+~%:=-]+)\.ipk\.?\s*$")
+MISSING=re.compile(rb"^\s*(?:Unknown package ['\x22]("+NAME+rb")['\x22]\.\s*|\*?\s*opkg_install_cmd: Cannot install package ("+NAME+rb")\.\s*)$")
+MANIFEST=re.compile(rb"^RUSTWRT_RESOLVED:("+NAME+rb") ("+VERSION+rb")$")
 ALLOW=re.compile(rb"^RUSTWRT_LOG_PACKAGE:("+NAME+rb")$")
 METRIC=re.compile(rb"^RUSTWRT_METRIC:(fetch|resolved|rootfs|group|images):([0-9]{1,10}):([0-9]{1,10}):([0-9]{1,10})$")
 def append_event(snapshot,elapsed,*event):
     snapshot["seq"]+=1
     snapshot["events"].append([min(86400,max(0,int(elapsed))),*event])
-    while len(snapshot["events"])>MAX_EVENTS or len(json.dumps(snapshot,separators=(",",":")).encode("ascii"))>60000:
+    while len(snapshot["events"])>MAX_EVENTS or len(json.dumps(snapshot,separators=(",",":")).encode("ascii"))>245760:
         del snapshot["events"][0]
 class SafeBuildLog:
     def __init__(self,private_values=()):
@@ -38,6 +41,9 @@ class SafeBuildLog:
         m=re.fullmatch(rb"RUSTWRT_PHASE:([a-z]+)",line)
         if m and m[1] in PHASES:
             self.phase=m[1].decode("ascii");self.add(self.phase);return
+        m=MANIFEST.fullmatch(line)
+        if m and self.phase=="packages" and m[1] in self.allowed and not self.secret(m[2]):
+            self.add("resolved_pkg",m[1].decode("ascii"),m[2].decode("ascii"),repeat=True);return
         m=ALLOW.fullmatch(line)
         if m and self.phase=="packages":
             if len(self.allowed)<8192 and not self.secret(m[1]):self.allowed.add(m[1])
@@ -54,7 +60,25 @@ class SafeBuildLog:
                 or (kind=="images" and 0<a<=128 and 0<b<=536870912 and c==0)):
                 self.add(kind,a,b,c,repeat=True)
             return
-        if self.phase=="image":
+        if self.phase in ("packages","image"):
+            if line.strip()==b"Installing packages...":self.add("package_install");return
+            if line.strip()==b"Finalizing root filesystem...":self.add("rootfs_finalize");return
+            if line.strip()==b"Building images...":self.add("image_assemble");return
+            if line.strip()==b"Building package index...":self.add("package_reload");return
+            m=DOWNLOAD.fullmatch(line)
+            if m:
+                fields=m[1].split(b"_")
+                # Architecture names such as x86_64 also contain underscores.
+                for i in range(len(fields)-2,0,-1):
+                    name=b"_".join(fields[:i])
+                    if name in self.allowed:
+                        self.add("pkg_fetch",name.decode("ascii"),repeat=True);break
+                return
+            m=MISSING.fullmatch(line)
+            if m:
+                name=m[1] or m[2]
+                if name in self.allowed:self.add("pkg_missing",name.decode("ascii"),repeat=True)
+                return
             m=INSTALL.fullmatch(line)
             if m:
                 if m[3] in self.allowed:

@@ -25,8 +25,14 @@ class SafeLogTests(unittest.TestCase):
   self.assertEqual([e[1] for e in s.events],["image","export"])
  def test_bound(self):
   s=SafeBuildLog();s.feed(b"RUSTWRT_PHASE:source\nRUSTWRT_PHASE:image\n"*500)
-  self.assertEqual(len(s.events),512);self.assertEqual(s.seq,1000)
-  for _ in range(512):append_event(s.data,100,"install","a"*96,"b"*96,0,0)
-  self.assertLessEqual(len(json.dumps(s.data,separators=(",",":"))),60000)
-  self.assertEqual(s.seq,1512)
+  self.assertEqual(len(s.events),1000);self.assertEqual(s.seq,1000)
+  for _ in range(2048):append_event(s.data,100,"install","a"*96,"b"*96,0,0)
+  self.assertLessEqual(len(json.dumps(s.data,separators=(",",":"))),245760)
+  self.assertEqual(s.seq,3048)
+ def test_opkg_apk_and_manifest_progress(self):
+  s=SafeBuildLog(["secret-token"])
+  s.feed(b"RUSTWRT_PHASE:packages\nRUSTWRT_LOG_PACKAGE:busybox\nRUSTWRT_RESOLVED:busybox 1.37.0-r3\nDownloading https://private.example/feed/busybox_1.37.0-r3_x86_64.ipk\n  Installing busybox (1.37.0-r3) to root...\nUnknown package 'busybox'.\nRUSTWRT_PHASE:image\n (1/42) Installing busybox (1.37.0-r3)\nFinalizing root filesystem...\nBuilding images...\n")
+  events=[e[1:] for e in s.events]
+  for e in [["resolved_pkg","busybox","1.37.0-r3"],["pkg_fetch","busybox"],["install","busybox","1.37.0-r3",0,0],["pkg_missing","busybox"],["install","busybox","1.37.0-r3",1,42],["rootfs_finalize"],["image_assemble"]]:self.assertIn(e,events)
+  self.assertNotIn("private.example",json.dumps(s.snapshot()))
 if __name__=="__main__":unittest.main()

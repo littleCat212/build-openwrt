@@ -70,7 +70,9 @@ def run_image(folder,profile,packages,output,overlay=None,rootfs_size=None):
     if rootfs_size is not None:command.append("ROOTFS_PARTSIZE="+str(rootfs_size))
     for attempt in range(2):
         try:
+            print("RUSTWRT_EVENT:image_start",flush=True)
             subprocess.run(command,cwd=folder,check=True,timeout=1400)
+            print("RUSTWRT_EVENT:image_done",flush=True)
             return
         except subprocess.CalledProcessError:
             if attempt: raise
@@ -78,6 +80,22 @@ def run_image(folder,profile,packages,output,overlay=None,rootfs_size=None):
             print("ImageBuilder failed; retrying once with the same verified archive and package cache",flush=True)
             if output.exists(): shutil.rmtree(output)
             time.sleep(3)
+def manifest_with_progress(folder,command):
+    # In known ImageBuilder Makefiles these two commands discard stdout during manifest.
+    # Route that output to stderr while retaining the exact stdout manifest contract.
+    makefile=folder/"Makefile"
+    original=makefile.read_bytes()
+    patched=original
+    for target in (b"package_reload",b"package_install"):
+        old=b"\t$(MAKE) "+target+b" >/dev/null"
+        new=b"\t$(MAKE) "+target+b" >&2"
+        if patched.count(old)==1:patched=patched.replace(old,new,1)
+    if patched!=original:makefile.write_bytes(patched)
+    try:
+        return subprocess.run(command,cwd=folder,stdout=subprocess.PIPE,text=True,timeout=1200)
+    finally:
+        if patched!=original:makefile.write_bytes(original)
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("--output",type=Path,required=True);p.add_argument("--dry-run",action="store_true");a=p.parse_args()
     source,version,target,profile,packages=[os.environ.get(k,"") for k in ("FW_SOURCE","FW_VERSION","FW_TARGET","FW_PROFILE","FW_PACKAGES")]
@@ -130,16 +148,22 @@ def main():
         phase("packages")
         print("Checking complete package resolution with ImageBuilder manifest",flush=True)
         command=["make","manifest","PROFILE="+profile,"PACKAGES="+packages]
-        manifest=subprocess.run(command,cwd=folders[0],stdout=subprocess.PIPE,text=True,timeout=1200)
+        for package in sorted(set(resolved)):
+            if PKG.fullmatch(package) and not package.startswith("-"):
+                print("RUSTWRT_LOG_PACKAGE:"+package,flush=True)
+        manifest=manifest_with_progress(folders[0],command)
         print(manifest.stdout,flush=True);manifest.check_returncode()
         validate_webserver_manifest(settings.get("webserver"),manifest.stdout)
         # Only names in the resolved manifest and validated selection can appear in public install events.
-        manifest_names=set(re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.+-]{0,95})\s+(?:-\s+)?[0-9][^\r\n]*$",manifest.stdout))
-        if manifest_names:print(f"RUSTWRT_METRIC:resolved:{len(manifest_names)}:0:0",flush=True)
-        known=set(resolved)|manifest_names
+        manifest_versions=dict(re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.+-]{0,95})[ \t]+(?:-[ \t]+)?([0-9][A-Za-z0-9_.+~:=-]{0,95})[ \t]*$",manifest.stdout))
+        if manifest_versions:print(f"RUSTWRT_METRIC:resolved:{len(manifest_versions)}:0:0",flush=True)
+        known=set(resolved)|set(manifest_versions)
         for package in sorted(known):
             if PKG.fullmatch(package) and not package.startswith("-"):
                 print("RUSTWRT_LOG_PACKAGE:"+package,flush=True)
+        for package,version in sorted(manifest_versions.items()):
+            print("RUSTWRT_RESOLVED:"+package+" "+version,flush=True)
+        print("RUSTWRT_EVENT:manifest_done",flush=True)
         phase("image")
         if settings.get("rootfsSize"):print(f"RUSTWRT_METRIC:rootfs:{int(settings['rootfsSize'])}:0:0",flush=True)
         if image_types:
@@ -164,6 +188,7 @@ def main():
             if ext4_enabled:require_ext4_images(staged)
         phase("export")
         images=export_images(staged,a.output)
+        print("RUSTWRT_EVENT:export_done",flush=True)
         outputs=[p for p in a.output.rglob("*") if p.is_file() and not p.is_symlink()]
         if outputs:print(f"RUSTWRT_METRIC:images:{len(outputs)}:{sum(p.stat().st_size for p in outputs)}:0",flush=True)
     result={"brand":branding["brand"],"branding":branding,"source":source,"version":version,"target":target,"profile":profile,"packageChanges":packages,"imagebuilder":{"name":name,"sha256":digest},"images":images}

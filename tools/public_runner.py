@@ -56,10 +56,18 @@ def build():
     with raw.open("wb") as log, raw.open("rb") as reader:
         process=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT)
         deadline=time.monotonic()+3200
+        safe.add("build_start")
+        last_activity=time.monotonic();last_publish=0
         try:
             while True:
+                before=safe.seq
                 safe.feed(reader.read(262144))
-                publish()
+                now=time.monotonic()
+                if safe.seq!=before:last_activity=now
+                if process.poll() is None and now-last_activity>=15:
+                    safe.add("heartbeat",repeat=True);last_activity=now
+                if now-last_publish>=2:
+                    publish();last_publish=now
                 if process.poll() is not None:
                     while data:=reader.read(262144):safe.feed(data)
                     safe.feed(b"\n")
@@ -67,7 +75,7 @@ def build():
                     if process.returncode:raise subprocess.CalledProcessError(process.returncode,command)
                     break
                 if time.monotonic()>=deadline:raise subprocess.TimeoutExpired(command,3200)
-                time.sleep(3)
+                time.sleep(.5)
         finally:
             if process.poll() is None:
                 process.terminate()
