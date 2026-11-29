@@ -487,6 +487,147 @@
         "shared": "Shared SSID (all compatible bands)",
         "split": "Separate SSIDs by band"
       }
+    },
+    "networkRole": {
+      "group": "lan",
+      "label": "Network role",
+      "type": "enum",
+      "options": {
+        "": "Upstream / router",
+        "side": "Side router",
+        "ap": "Access point (LAN uplink)"
+      }
+    },
+    "lanGateway": {
+      "group": "lanNetwork",
+      "label": "LAN IPv4 gateway",
+      "type": "ipv4",
+      "placeholder": "192.168.1.1"
+    },
+    "lanDns": {
+      "group": "lanNetwork",
+      "label": "LAN upstream DNS servers",
+      "type": "ipv4list",
+      "max": 4
+    },
+    "dockerSupport": {
+      "group": "services",
+      "label": "Docker engine",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "sambaSupport": {
+      "group": "services",
+      "label": "Samba 4 server",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "nfsSupport": {
+      "group": "services",
+      "label": "NFS server",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbRtl8152": {
+      "group": "hardware",
+      "label": "USB Ethernet (Realtek RTL8152/8153)",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbAx88179": {
+      "group": "hardware",
+      "label": "USB Ethernet (ASIX AX88179)",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbMt76": {
+      "group": "hardware",
+      "label": "USB Wi-Fi (MediaTek MT76x2U)",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbRtlWifi": {
+      "group": "hardware",
+      "label": "USB Wi-Fi (Realtek RTL8xxxU)",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbStorage": {
+      "group": "hardware",
+      "label": "USB storage",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbQmi": {
+      "group": "hardware",
+      "label": "USB QMI modem",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "usbMbim": {
+      "group": "hardware",
+      "label": "USB MBIM modem",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "1": "Include packages",
+        "0": "Do not request"
+      }
+    },
+    "portLayout": {
+      "group": "wan",
+      "label": "Ethernet port assignment (x86/64)",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "swap": "Swap LAN and WAN",
+        "eth0": "Use eth0 as WAN"
+      }
+    },
+    "ipv6Routing": {
+      "group": "lanNetwork",
+      "label": "IPv6 routing",
+      "type": "enum",
+      "options": {
+        "": "Keep upstream",
+        "off": "Disable WAN IPv6 and LAN advertisements"
+      }
     }
   },
   "preset": {
@@ -522,5 +663,41 @@
     "wifiLayout": "shared",
     "brandName": "RustWRT"
   },
-  "x86RootfsSize": "256"
+  "x86RootfsSize": "256",
+  "packageBundles": {
+    "dockerSupport": [
+      "dockerd",
+      "docker"
+    ],
+    "sambaSupport": [
+      "samba4-server"
+    ],
+    "nfsSupport": [
+      "nfs-kernel-server"
+    ],
+    "usbRtl8152": [
+      "kmod-usb-net-rtl8152"
+    ],
+    "usbAx88179": [
+      "kmod-usb-net-asix-ax88179"
+    ],
+    "usbMt76": [
+      "kmod-mt76x2u"
+    ],
+    "usbRtlWifi": [
+      "kmod-rtl8xxxu"
+    ],
+    "usbStorage": [
+      "kmod-usb-storage",
+      "block-mount"
+    ],
+    "usbQmi": [
+      "kmod-usb-net-qmi-wwan",
+      "uqmi"
+    ],
+    "usbMbim": [
+      "kmod-usb-net-cdc-mbim",
+      "umbim"
+    ]
+  }
 }

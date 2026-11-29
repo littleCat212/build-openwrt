@@ -8,7 +8,7 @@ from rustwrt_feed import configure
 from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
 from kwrt_ext4 import enable_kwrt_ext4,require_ext4_images
-from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated
+from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated,native_types,uses_ext4,convert_virtual_disks
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization,validate_build_credentials
 
 PHASE="validation"
@@ -106,7 +106,7 @@ def main():
     for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken"):
         if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
     image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target)
-    if image_types and not any(t.startswith("ext4-") for t in image_types):
+    if image_types and not uses_ext4(image_types):
         settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     thirdparty=os.environ.get("FW_THIRDPARTY","")
     if thirdparty not in ("","1") or (source=="kwrt" and thirdparty):raise ValueError("Invalid third-party feed selection")
@@ -168,7 +168,7 @@ def main():
         if settings.get("rootfsSize"):print(f"RUSTWRT_METRIC:rootfs:{int(settings['rootfsSize'])}:0:0",flush=True)
         if image_types:
             staged.mkdir()
-            groups=build_groups(image_types)
+            groups=build_groups(native_types(image_types))
             for index,group in enumerate(groups):
                 print(f"RUSTWRT_METRIC:group:{index+1}:{len(groups)}:0",flush=True)
                 set_config(folders[0],group,source,target)
@@ -181,6 +181,7 @@ def main():
                         shutil.copy2(path,staged/path.name)
                     elif path.name.endswith((".manifest",".buildinfo")) and index==0:
                         shutil.copy2(path,staged/path.name)
+            convert_virtual_disks(staged,image_types)
             validate_generated(staged,image_types)
         else:
             run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))

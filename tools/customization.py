@@ -91,6 +91,14 @@ def validate_settings(raw):
         if not re.fullmatch(r"[A-Za-z0-9_+/-]{20,2048}={0,2}",value):raise ValueError("Invalid Cloudflared tunnel token")
         if out.get("serviceCloudflared")!="1":raise ValueError("Cloudflared token requires enabled service")
         out["cloudflaredToken"]=value
+    if out.get("portLayout") and out.get("networkRole"):raise ValueError("Ethernet port assignment requires router mode")
+    if out.get("ipv6Routing")=="off" and (out.get("wanMode") in ("dhcpv6","static6") or out.get("lanIPv6")!="0"):raise ValueError("Disable LAN IPv6 advertisements and select a non-IPv6-only WAN mode")
+    if out.get("lanGateway"):
+        if not out.get("lanIp"):raise ValueError("LAN gateway requires a static LAN address")
+        n=ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False);g=ipaddress.IPv4Address(out["lanGateway"])
+        if g not in n or g in (n.network_address,n.broadcast_address,ipaddress.IPv4Address(out["lanIp"])):raise ValueError("LAN gateway must be a distinct host in the LAN subnet")
+    if out.get("lanDns") and not out.get("lanGateway"):raise ValueError("LAN upstream DNS requires a LAN gateway")
+    if out.get("networkRole") and (not out.get("lanGateway") or out.get("wanMode")!="none" or out.get("dhcpEnabled")!="0" or out.get("lanIPv6")!="0"):raise ValueError("Side router and access point require LAN gateway, disabled WAN, DHCP and LAN IPv6 advertisements")
     if out.get("wanMode")=="static6":
         if not all(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")) or ipv6_unicast(out["wanIPv6"])==ipv6_unicast(out["wanIPv6Gateway"]):raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
     elif any(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")):raise ValueError("Select Static IPv6 before entering IPv6 addresses")
@@ -116,6 +124,7 @@ def validate_settings(raw):
     return out
 
 def validate_target_settings(settings,source,target):
+    if settings.get("portLayout") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Ethernet port assignment is limited to x86/64")
     if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1" or settings.get("rootfsExpandSize")) and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
 
@@ -136,6 +145,8 @@ def validate_build_credentials(settings):
 
 def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
+    for key,names in CONFIG.get("packageBundles",{}).items():
+        if settings.get(key)=="1" and not set(names)<=selected:raise ValueError("Required packages for "+CONFIG["fields"][key]["label"]+": "+", ".join(names))
     if settings.get("rootfsAutoExpand")=="1" and not {"parted","partx-utils","resize2fs"}<=selected:raise ValueError("RootFS expansion requires parted, partx-utils and resize2fs")
     if settings.get("wifiEncryption") in ("sae","sae-mixed") and not any(re.fullmatch(r"(?:wpad|hostapd)(?:-basic|-mesh)?-(?:mbedtls|openssl|wolfssl)",p) for p in selected):raise ValueError("WPA3 requires a SAE-capable wpad or hostapd package")
     for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(settings.get("wanMode"),()):
@@ -217,6 +228,11 @@ def overlay_customization(overlay,settings):
         title=theme.removeprefix("luci-theme-")
         lines.extend(["if uci -q get luci.main >/dev/null; then", "  theme_path=$(uci -q show luci.themes | sed -n " + shlex.quote("s/^luci\\.themes\\.[^=]*='\\(\\/luci-static\\/"+title+"\\)'$/\\1/p") + " | head -n 1)","  if [ -n \"$theme_path\" ] && [ -d \"/www$theme_path\" ]; then",'    uci -q set "luci.main.mediaurlbase=$theme_path"',"    uci commit luci","  else","    logger -t rustwrt 'Requested LuCI theme mapping unavailable; retaining upstream theme'","  fi","fi"])
     existing("network.lan",opts("network.lan",{"lanMtu":"mtu"}),"network")
+    if settings.get("lanGateway"):
+        commands=[set_value("network.lan.gateway",settings["lanGateway"])]
+        if settings.get("lanDns"):
+            commands+=["uci -q delete network.lan.dns || true"]+["uci -q add_list "+shlex.quote("network.lan.dns="+x) for x in settings["lanDns"].split()]
+        block('[ "$(uci -q get network.lan.proto || true)" = static ]',commands,"network")
     wan=opts("network.wan",{"wanMtu":"mtu","wanMac":"macaddr"})
     mode=settings.get("wanMode")
     if mode:
@@ -251,6 +267,41 @@ def overlay_customization(overlay,settings):
         val="server" if settings["lanIPv6"]=="1" else "disabled"
         block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',[set_value("dhcp.lan.ra",val),set_value("dhcp.lan.dhcpv6",val)]+([set_value("dhcp.lan.ndp","disabled")] if val=="disabled" else []),"dhcp")
     if not mode or mode in ("dhcp","static"):block('[ "$(uci -q get network.wan6.proto || true)" = dhcpv6 ]',opts("network.wan6",{"wanPrefixDelegation":"reqprefix"}),"network")
+    if settings.get("ipv6Routing")=="off":
+        existing("network.wan6",[set_value("network.wan6.proto","none"),set_value("network.wan6.auto","0")],"network")
+        existing("network.wan",[set_value("network.wan.ipv6","0")],"network")
+        existing("network.lan",["uci -q delete network.lan.ip6assign || true","uci -q delete network.lan.ip6hint || true"],"network")
+    if settings.get("portLayout"):
+        # Only swap a verified one-port Ethernet bridge and a distinct physical WAN.
+        # On a complex, VLAN, DSA or unknown layout retain the upstream configuration.
+        lines.extend([". /lib/functions.sh","rustwrt_swap_ports() {",
+            '  local lan wan wan6 bridge port section count',
+            '  lan=$(uci -q get network.lan.device || true)',
+            '  wan=$(uci -q get network.wan.device || true)',
+            '  wan6=$(uci -q get network.wan6.device || true)',
+            '  [ "$lan" = br-lan ] || return 1',
+            '  case "$wan" in eth[0-9]|eth[0-9][0-9]) ;; *) return 1;; esac',
+            '  [ -z "$wan6" ] || [ "$wan6" = "@wan" ] || [ "$wan6" = "$wan" ] || return 1',
+            '  section=; count=0',
+            '  rustwrt_find_bridge() {',
+            '    local name type',
+            '    config_get name "$1" name',
+            '    config_get type "$1" type',
+            '    [ "$name" = br-lan ] && [ "$type" = bridge ] || return 0',
+            '    section="$1"; count=$((count+1))',
+            '  }',
+            '  config_load network',
+            '  config_foreach rustwrt_find_bridge device',
+            '  [ "$count" = 1 ] || return 1',
+            '  case "$section" in ""|*[!a-zA-Z0-9_]*) return 1;; esac',
+            '  port=$(uci -q get "network.$section.ports" || true)',
+            '  case "$port" in eth[0-9]|eth[0-9][0-9]) ;; *) return 1;; esac',
+            '  [ "$port" != "$wan" ] && [ -e "/sys/class/net/$port" ] && [ -e "/sys/class/net/$wan" ] || return 1'])
+        if settings["portLayout"]=="eth0":lines.extend(['  [ "$wan" != eth0 ] || return 0','  [ "$port" = eth0 ] || return 1'])
+        lines.extend(['  if ! { uci -q del_list "network.$section.ports=$port" && uci -q add_list "network.$section.ports=$wan" && uci -q set "network.wan.device=$port" && { [ "$wan6" != "$wan" ] || uci -q set "network.wan6.device=$port"; } && uci commit network; }; then',
+            '    uci -q revert network || true; return 1',
+            '  fi','  return 0','}',
+            'rustwrt_swap_ports || logger -t rustwrt "Port assignment skipped: unsupported or missing physical Ethernet layout"'])
     if any(settings.get(k) for k in ("wifiCountry","wifiSsid","wifiEnabled","wifiEncryption","wifiHidden","wifiIsolate","wifiChannel2g","wifiChannel5g")):
         lines.extend(["if [ -f /etc/config/wireless ]; then", "  . /lib/functions.sh", "  config_load wireless"])
         if country:=settings.get("wifiCountry"):
