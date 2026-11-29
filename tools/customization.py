@@ -108,8 +108,11 @@ def validate_settings(raw):
         if end>=net.num_addresses-1 or start<=router<=end:raise ValueError("DHCP pool overlaps the router or exceeds the LAN subnet")
     if out.get("dhcpEnabled")=="0" and any(out.get(k) for k in ("dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP pool settings require an enabled DHCP server")
     if out.get("rootfsExpandSize"):
-        if out.get("rootfsSize","128")!="128" or out.get("rootfsAutoExpand","1")!="1":raise ValueError("Expansion builds require a 128 MiB initial rootfs")
-        out.update(rootfsSize="128",rootfsAutoExpand="1")
+        # Explicit 128 MiB requests already queued before the preset update remain valid.
+        initial=out.get("rootfsSize",CONFIG["x86RootfsSize"])
+        if initial not in ("128",CONFIG["x86RootfsSize"]) or out.get("rootfsAutoExpand","1")!="1":raise ValueError("Invalid initial rootfs for expansion")
+        if out["rootfsExpandSize"]!="auto" and int(out["rootfsExpandSize"])<int(initial):raise ValueError("Expansion target cannot be smaller than initial rootfs")
+        out.update(rootfsSize=initial,rootfsAutoExpand="1")
     return out
 
 def validate_target_settings(settings,source,target):

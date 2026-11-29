@@ -522,5 +522,5 @@
     "wifiLayout": "shared",
     "brandName": "RustWRT"
   },
-  "x86RootfsSize": "128"
+  "x86RootfsSize": "256"
 }
