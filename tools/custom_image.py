@@ -101,7 +101,7 @@ def main():
         staged=work/"output"
         overlay=work/"files"
         phase("feed")
-        feed={} if source=="kwrt" else (configure(folders[0],overlay,source,version,metadata["arch_packages"]) or {})
+        feed=configure(folders[0],overlay,source,version,metadata["arch_packages"]) or {}
         if thirdparty=="1":feed["thirdparty"]=configure(folders[0],overlay,source,version,metadata["arch_packages"],"thirdparty")
         phase("configuration")
         branding=overlay_branding(overlay,source,version,target,profile,settings.get("brandName","RustWRT"))

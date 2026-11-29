@@ -14,12 +14,14 @@ def read_config():
 
 def feed_spec(source,version,arch,repo_text,group="rustwrt"):
     if group not in ("rustwrt","thirdparty"):raise ValueError("Invalid feed group")
-    if source not in ("openwrt","immortalwrt"):return None
-    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or not re.fullmatch(r"[A-Za-z0-9_+-]+",arch):raise ValueError("Invalid RustWRT target")
+    if source not in ("openwrt","immortalwrt","kwrt"):return None
+    if source=="kwrt" and (version!="25.12" or group!="rustwrt"):raise ValueError("Unsupported Kwrt RustWRT feed")
+    if (source!="kwrt" and not re.fullmatch(r"\d+\.\d+\.\d+",version)) or not re.fullmatch(r"[A-Za-z0-9_+-]+",arch):raise ValueError("Invalid RustWRT target")
     c=read_config()
     root=f'{c["base"]}/releases/{version}/packages/{arch}/{group}/'
     if re.search(r"(?m)^\s*src/gz\s+",repo_text):
         return {"format":"ipk","root":root,"entry":"src/gz "+("rustwrt" if group=="rustwrt" else "rustwrt_thirdparty")+" "+root.rstrip("/"),"index":"Packages.gz","keyName":c["opkgFingerprint"],"key":c["opkgPublicKey"],"keyDir":"etc/opkg/keys","repoPath":"etc/opkg/customfeeds.conf"}
+    if source=="kwrt":raise ValueError("Kwrt requires native IPK repositories")
     if re.search(r"(?m)^https://\S+/packages\.adb\s*$",repo_text):
         return {"format":"apk","root":root,"entry":root+"packages.adb","index":"packages.adb","keyName":"rustwrt.rsa.pub","key":c["apkPublicKey"],"keyDir":"etc/apk/keys","repoPath":"etc/apk/repositories.d/customfeeds.list"}
     raise ValueError("Unsupported ImageBuilder repository format")
