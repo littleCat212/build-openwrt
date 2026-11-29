@@ -117,11 +117,15 @@ def main():
         phase("packages")
         print("Checking complete package resolution with ImageBuilder manifest",flush=True)
         command=["make","manifest","PROFILE="+profile,"PACKAGES="+packages]
-        if settings.get("webserver") in ("nginx","lighttpd"):
-            manifest=subprocess.run(command,cwd=folders[0],stdout=subprocess.PIPE,text=True,timeout=1200)
-            print(manifest.stdout,flush=True);manifest.check_returncode()
-            validate_webserver_manifest(settings["webserver"],manifest.stdout)
-        else:subprocess.run(command,cwd=folders[0],check=True,timeout=1200)
+        manifest=subprocess.run(command,cwd=folders[0],stdout=subprocess.PIPE,text=True,timeout=1200)
+        print(manifest.stdout,flush=True);manifest.check_returncode()
+        validate_webserver_manifest(settings.get("webserver"),manifest.stdout)
+        # Only names in the resolved manifest and validated selection can appear in public install events.
+        known=set(resolved)
+        known.update(re.findall(r"(?m)^([A-Za-z0-9][A-Za-z0-9_.+-]{0,95})\s+(?:-\s+)?[0-9][^\r\n]*$",manifest.stdout))
+        for package in sorted(known):
+            if PKG.fullmatch(package) and not package.startswith("-"):
+                print("RUSTWRT_LOG_PACKAGE:"+package,flush=True)
         phase("image")
         if image_types:
             staged.mkdir()

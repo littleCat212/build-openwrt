@@ -1,32 +1,57 @@
-"""Translate private builder output into bounded, fixed event codes only."""
+"""Bounded structured progress events; never forward raw builder lines."""
 import re
-MAX_EVENTS=256
+MAX_EVENTS=512
 PHASES={b"validation",b"source",b"feed",b"configuration",b"packages",b"image",b"export",b"verified"}
+NAME=rb"[A-Za-z0-9][A-Za-z0-9_.+-]{0,95}"
+INSTALL=re.compile(rb"^(?:\([0-9]{1,6}/[0-9]{1,6}\) )?Installing ("+NAME+rb") \([A-Za-z0-9][A-Za-z0-9_.+~:=-]{0,159}\)(?: to [A-Za-z0-9_-]{1,32}\.\.\.)?\s*$")
+CONFIGURE=re.compile(rb"^Configuring ("+NAME+rb")\.\s*$")
+ALLOW=re.compile(rb"^RUSTWRT_LOG_PACKAGE:("+NAME+rb")$")
 class SafeBuildLog:
-    def __init__(self):
+    def __init__(self,private_values=()):
         self.events=["prepare"]
+        self.seq=1
         self.pending=b""
         self.skip=False
         self.packages=0
-        self.batches=0
-    def add(self,code):
-        if len(self.events)<MAX_EVENTS-1 and self.events[-1]!=code:
-            self.events.append(code)
+        self.allowed=set()
+        self.phase=""
+        self.private=[v.encode("utf8").lower() for v in private_values if isinstance(v,str) and len(v)>=4]
+    def snapshot(self):
+        return {"v":2,"seq":self.seq,"events":self.events[:]}
+    def add(self,code,repeat=False):
+        if not repeat and self.events[-1]==code:return
+        self.events.append(code)
+        self.seq+=1
+        if len(self.events)>MAX_EVENTS:del self.events[0]
     def line(self,line):
-        m=re.fullmatch(rb"RUSTWRT_PHASE:([a-z]+)",line.rstrip(b"\r"))
+        line=line.rstrip(b"\r")
+        m=re.fullmatch(rb"RUSTWRT_PHASE:([a-z]+)",line)
         if m and m[1] in PHASES:
-            self.add(m[1].decode("ascii"))
-        elif re.match(rb"^(?:Installing [A-Za-z0-9_.+-]+ |\([0-9]+/[0-9]+\) Installing )",line):
-            self.packages+=1
-            if self.packages%25==0 and self.batches<80 and len(self.events)<MAX_EVENTS-16:
-                self.events.append("package_batch")
-                self.batches+=1
-        elif line.startswith((b"Creating filesystem",b"Creating ext4 filesystem",b"Creating squashfs")):
+            self.phase=m[1].decode("ascii")
+            self.add(self.phase)
+            return
+        m=ALLOW.fullmatch(line)
+        if m and self.phase=="packages":
+            if len(self.allowed)<8192 and not any(v in m[1].lower() for v in self.private):
+                self.allowed.add(m[1])
+            return
+        if self.phase=="image":
+            m=INSTALL.fullmatch(line)
+            if m:
+                if m[1] in self.allowed:self.add("install:"+m[1].decode("ascii"),True)
+                else:
+                    self.packages+=1
+                    if self.packages%25==0:self.add("package_batch",True)
+                return
+            m=CONFIGURE.fullmatch(line)
+            if m and m[1] in self.allowed:
+                self.add("configure:"+m[1].decode("ascii"),True)
+                return
+        if line.startswith((b"Creating filesystem",b"Creating ext4 filesystem",b"Creating squashfs")):
             self.add("filesystem")
         elif line.startswith((b"gzip ",b"Compressing firmware image")):
             self.add("compression")
     def feed(self,data):
-        # Never buffer an unbounded line or parse its truncated suffix.
         for i,part in enumerate(data.split(b"\n")):
             if i:
                 if not self.skip:self.line(self.pending)

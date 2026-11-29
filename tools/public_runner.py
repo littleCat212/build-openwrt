@@ -34,15 +34,21 @@ def build():
     # receives only the current request and an empty output directory, not runner state.
     command=["docker","run","--rm","--init","--user",f"{os.getuid()}:{os.getgid()}","--security-opt","no-new-privileges", "--mount",f"type=bind,src={ROOT},dst=/src,readonly", "--mount",f"type=bind,src={STATE/'job.json'},dst=/request/job.json,readonly", "--mount",f"type=bind,src={output},dst=/output", "--env","RUNNER_TEMP=/tmp", "rustwrt-builder:local","python3","/src/tools/public_runner.py","container-build"]
     job=json.loads((STATE/"job.json").read_text())
-    safe=SafeBuildLog()
+    # Package names are visible only in the private result. Avoid matching user setting values.
+    try:
+        settings=json.loads(job["payload"].get("settings") or "{}")
+        private_values=[settings.get(k,"") for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","sshKey")]
+    except (TypeError,ValueError,AttributeError):
+        private_values=[]
+    safe=SafeBuildLog(private_values)
     last_sent=0
     def publish():
         nonlocal last_sent
-        if len(safe.events)==last_sent:return
-        (STATE/"safe-log.json").write_text(json.dumps(safe.events),encoding="ascii")
+        if safe.seq==last_sent:return
+        (STATE/"safe-log.json").write_text(json.dumps(safe.snapshot()),encoding="ascii")
         try:
-            api("log",job["id"],json.dumps(safe.events).encode(),timeout=4)
-            last_sent=len(safe.events)
+            api("log",job["id"],json.dumps(safe.snapshot()).encode(),timeout=4)
+            last_sent=safe.seq
         except Exception:
             pass  # A telemetry outage must not fail firmware generation.
     raw=STATE/"build.log"
@@ -95,7 +101,11 @@ def finish(success):
         # Only the sanitized snapshot is used; never upload build.log.
         try:
             snapshot=json.loads((STATE/"safe-log.json").read_text())
-            if len(snapshot)<256:
+            if isinstance(snapshot,dict) and snapshot.get("v")==2:
+                snapshot["events"]=(snapshot["events"]+["upload"])[-512:]
+                snapshot["seq"]+=1
+                api("log",id,json.dumps(snapshot).encode(),timeout=4)
+            elif isinstance(snapshot,list) and len(snapshot)<256:
                 api("log",id,json.dumps(snapshot+["upload"]).encode(),timeout=4)
         except Exception:pass
         files=[]
