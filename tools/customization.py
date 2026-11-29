@@ -38,6 +38,10 @@ def validate_settings(raw):
         value=raw.get(key,"")
         if not value:continue
         kind=spec["type"]
+        if kind=="kernel":
+            if not re.fullmatch(r"[0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,5}",value):raise ValueError("Invalid kernel version")
+            out[key]=value;continue
+
         def invalid():raise ValueError("Invalid "+spec["label"])
         if kind=="enum":
             if value not in spec["options"]:invalid()

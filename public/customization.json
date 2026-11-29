@@ -658,6 +658,12 @@
         "0": "No extra packages",
         "1": "Include packages"
       }
+    },
+    "nativeKernel": {
+      "group": "hardware",
+      "label": "Kernel version",
+      "type": "kernel",
+      "legacy": true
     }
   },
   "preset": {

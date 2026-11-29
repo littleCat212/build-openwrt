@@ -25,6 +25,11 @@ def validate(source,version,target,profile,packages):
     names=packages.split()
     if len(names)>128 or any(not PKG.fullmatch(n) for n in names): raise ValueError("Invalid package list")
     return sources[source]["base"]+"/releases/"+version+"/targets/"+target+"/"," ".join(dict.fromkeys(names))
+def validate_kernel_pin(settings,metadata):
+    pin=settings.get("nativeKernel")
+    if pin and pin!=metadata.get("linux_kernel",{}).get("version"):
+        raise ValueError("Native kernel changed; refresh firmware metadata and submit again")
+
 def builder(checksums):
     matches=[]
     for line in checksums.splitlines():
@@ -114,6 +119,7 @@ def main():
     phase("source")
     metadata=json.loads(get(base+"profiles.json"))
     if metadata.get("target")!=target or metadata.get("version_number")!=(version+"-SNAPSHOT" if source=="kwrt" else version) or profile not in metadata["profiles"]: raise ValueError("Unknown upstream profile")
+    validate_kernel_pin(settings,metadata)
     defaults=metadata.get("default_packages",[])+metadata["profiles"][profile].get("device_packages",[])
     phase("validation")
     validate_target_settings(settings,source,target)
