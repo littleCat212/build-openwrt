@@ -38,3 +38,28 @@ class Hotspots(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 text=overlay_customization(Path(tmp),s).read_text()
                 self.assertIn("wireless.rustwrt_h1.ieee80211w="+pmf,text)
+
+    def test_selected_lan_uses_a_guarded_bridge(self):
+        lan={"role":"lan","port":"eth2","proto":"static","ip":"192.168.20.1","prefix":"24","dhcp":"1"}
+        wan={"role":"wan","port":"eth3","proto":"dhcp","metric":"100"}
+        row={**ROW,"network":"eth2","encryption":"none"}
+        raw={"lanIp":"192.168.2.1","lanPrefix":"24","additionalNetworks":json.dumps([lan,wan]),"hotspots":json.dumps([row])}
+        settings=validate_settings(raw)
+        self.assertEqual(json.loads(settings["hotspots"]),[row])
+        for network in ("eth0","eth3","eth4"):
+            with self.assertRaisesRegex(ValueError,"existing LAN"):
+                validate_settings({**raw,"hotspots":json.dumps([{**row,"network":network}])})
+        with self.assertRaisesRegex(ValueError,"distinct Ethernet ports"):
+            validate_settings({**raw,"additionalNetworks":json.dumps([lan,{**wan,"port":"eth2"}])})
+        with self.assertRaisesRegex(ValueError,"Main AP"):
+            validate_settings({**raw,"wifiSsid":"Fixture","wifiLayout":"split","hotspots":json.dumps([{**row,"ssid":"Fixture-5G"}])})
+        with self.assertRaisesRegex(ValueError,"another hotspot"):
+            validate_settings({**raw,"hotspots":json.dumps([row,{**row,"id":"h2"}])})
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),settings)
+            text=path.read_text()
+            for fragment in ("network.rwlan2_bridge.type=bridge","network.rwlan2_bridge.ports=eth2","network.rwlan2.device=br-rwlan2","network.rwwan3.device=eth3","! -e /sys/class/net/br-rwlan2","wireless.rustwrt_h1.network=rwlan2"):
+                self.assertIn(fragment,text)
+            self.assertLess(text.index("network.rwlan2_bridge.type=bridge"),text.index("wireless.rustwrt_h1.network=rwlan2"))
+            self.assertIn('uci -q get network.rwlan2.device || true',text)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)

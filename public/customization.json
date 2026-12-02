@@ -231,7 +231,16 @@
     },
     "lanIPv6": {
       "group": "ipv6",
-      "label": "LAN router advertisements / DHCPv6",
+      "label": "LAN router advertisements",
+      "type": "enum",
+      "options": {
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "lanDhcpv6": {
+      "group": "ipv6",
+      "label": "LAN DHCPv6 server",
       "type": "enum",
       "options": {
         "1": "Enable",

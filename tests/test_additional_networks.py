@@ -6,6 +6,49 @@ LAN={"role":"lan","port":"eth2","proto":"static","ip":"192.168.20.1","prefix":"2
 WAN={"role":"wan","port":"eth3","proto":"static","ip":"192.168.99.2","prefix":"24","gateway":"192.168.99.1","metric":"100"}
 def settings(rows):return {"networkRole":"router","lanIp":"192.168.2.1","lanPrefix":"24","additionalNetworks":json.dumps(rows)}
 class AdditionalNetworks(unittest.TestCase):
+    def test_guest_zone(self):
+        guest={**LAN,"zone":"guest","ra":"1","dhcpv6":"1"}
+        normalized=validate_settings(settings([guest,WAN]))
+        with tempfile.TemporaryDirectory() as tmp:
+            script=overlay_customization(Path(tmp),normalized).read_text()
+        for expected in ("firewall.rwg2.network=rwlan2","firewall.rwg2.forward=REJECT",
+                         "firewall.rwg2_wan.dest=wan","firewall.rwg2_dhcp6.dest_port=547"):
+            self.assertIn(expected,script)
+        self.assertNotIn("firewall.$lan_zone.network=rwlan2",script)
+        with self.assertRaises(ValueError):validate_settings(settings([{**WAN,"zone":"guest"}]))
+
+    def test_guest_service_rules_follow_enabled_protocols(self):
+        for dhcp, ra, dhcpv6 in (("1","0","0"),("0","1","1"),("1","1","0")):
+            with self.subTest(dhcp=dhcp,ra=ra,dhcpv6=dhcpv6):
+                row={**LAN,"zone":"guest","dhcp":dhcp,"ra":ra,"dhcpv6":dhcpv6}
+                with tempfile.TemporaryDirectory() as tmp:
+                    path=overlay_customization(Path(tmp),validate_settings(settings([row])))
+                    script=path.read_text()
+                    for fragment in ("firewall.rwg2.input=REJECT","firewall.rwg2.output=ACCEPT",
+                                     "firewall.rwg2.forward=REJECT","firewall.rwg2_wan.dest=wan",
+                                     "firewall.rwg2_dns.dest_port=53"):
+                        self.assertIn(fragment,script)
+                    self.assertEqual("firewall.rwg2_dhcp.dest_port=67" in script,dhcp=="1")
+                    self.assertEqual("firewall.rwg2_dhcp6.dest_port=547" in script,ra=="1" and dhcpv6=="1")
+                    self.assertEqual("firewall.rwg2_nd.family=ipv6" in script,ra=="1")
+                    self.assertNotIn("firewall.$lan_zone.network=rwlan2",script)
+                    self.assertNotIn("firewall.rwg2_wan.dest=lan",script)
+                    if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+
+    def test_guest_lans_use_distinct_zones_and_legacy_lans_stay_trusted(self):
+        other={**LAN,"port":"eth4","ip":"192.168.40.1","zone":"guest"}
+        for first in (LAN,{**LAN,"zone":"lan"},{**LAN,"zone":"guest"}):
+            with self.subTest(zone=first.get("zone","legacy")),tempfile.TemporaryDirectory() as tmp:
+                script=overlay_customization(Path(tmp),validate_settings(settings([first,other]))).read_text()
+                self.assertIn("firewall.rwg4.network=rwlan4",script)
+                self.assertIn("firewall.rwg4_wan.dest=wan",script)
+                self.assertEqual("firewall.rwg2.network=rwlan2" in script,first.get("zone")=="guest")
+                self.assertEqual("firewall.$lan_zone.network=rwlan2" in script,first.get("zone")!="guest")
+                self.assertNotIn("firewall.rwg4_wan.dest=rwg2",script)
+        for zone in ("", "trusted", "wan", "guest;reboot"):
+            with self.subTest(invalid=zone),self.assertRaises(ValueError):
+                validate_settings(settings([{**LAN,"zone":zone}]))
+
     def test_overlay(self):
         s=validate_target_settings(validate_settings(settings([LAN,WAN])),"kwrt","x86/64")
         validate_feature_packages(s,{"firewall4","dnsmasq"})
@@ -86,4 +129,27 @@ class AdditionalNetworks(unittest.TestCase):
             for fragment in ("network.rwwan3.dns=9.9.9.9","network.rwwan3v6.device=eth3","network.rwwan3v6.reqprefix=auto","network.rwwan3v6.dns=2606:4700:4700::1111","network.rwwan4v6.reqprefix=no","firewall.$wan_zone.network=rwwan3v6"):
                 self.assertIn(fragment,text)
             self.assertNotIn("network.wan6.dns=",text)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+
+    def test_lan_dhcpv6_toggle_keeps_router_advertisements(self):
+        lan_ra={**LAN,"ra":"1","dhcp":"0","dhcpv6":"1"}
+        raw={**settings([lan_ra]),"lanIPv6":"1","lanDhcpv6":"0"}
+        configured=validate_settings(raw)
+        self.assertEqual(json.loads(configured["additionalNetworks"])[0]["dhcpv6"],"1")
+        for invalid in (
+            {**raw,"lanIPv6":"0","lanDhcpv6":"1"},
+            {**raw,"additionalNetworks":json.dumps([{**lan_ra,"ra":"0"}])},
+            {**raw,"additionalNetworks":json.dumps([{**WAN,"dhcpv6":"0"}])},
+        ):
+            with self.assertRaises(ValueError):validate_settings(invalid)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),configured)
+            script=path.read_text()
+            for command in (
+                "dhcp.lan.ra=server","dhcp.lan.dhcpv6=disabled","dhcp.lan.ra_slaac=1",
+                "dhcp.lan.ra_flags=none","dhcp.rwlan2.dhcpv4=disabled",
+                "dhcp.rwlan2.ra=server","dhcp.rwlan2.dhcpv6=server",
+                "dhcp.rwlan2.ra_flags=managed-config",
+            ):
+                self.assertIn(command,script)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)

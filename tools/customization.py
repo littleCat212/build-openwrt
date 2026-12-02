@@ -34,9 +34,13 @@ def validate_additional_networks(value, settings=None):
     if settings.get("lanIp"):add_range(settings["lanIp"],settings.get("lanPrefix","24"),True)
     if settings.get("wanMode")=="static" and settings.get("wanIp"):add_range(settings["wanIp"],settings["wanPrefix"],False)
     for r in rows:
-        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute","ipv6Mode","dns6") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
+        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute","ipv6Mode","dns6","dhcpv6","zone") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
         ports.add(r["port"])
         opts={}
+        if "zone" in r:
+            if r["role"]!="lan" or r["zone"] not in ("lan","guest"):
+                raise ValueError("Invalid LAN firewall zone")
+            opts["zone"]=r["zone"]
         if r.get("mtu"):
             if not re.fullmatch(r"[1-9][0-9]{2,3}",r["mtu"]) or not 1280<=int(r["mtu"])<=9000:raise ValueError("MTU must be 1280-9000")
             opts["mtu"]=r["mtu"]
@@ -53,6 +57,10 @@ def validate_additional_networks(value, settings=None):
                 if r["ra"] not in ("0","1"):raise ValueError("Invalid LAN IPv6 setting")
                 if r["ra"]=="1" and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for LAN RA")
                 opts["ra"]=r["ra"]
+            if "dhcpv6" in r:
+                if r["dhcpv6"] not in ("0","1") or r["dhcpv6"]=="1" and r.get("ra")!="1":
+                    raise ValueError("LAN DHCPv6 requires router advertisements")
+                opts["dhcpv6"]=r["dhcpv6"]
             if r["dhcp"]=="1":
                 if r.get("dns"):
                     servers=r["dns"].split()
@@ -71,7 +79,7 @@ def validate_additional_networks(value, settings=None):
 
             row.update(ip=r["ip"],prefix=r["prefix"],dhcp=r["dhcp"])
         else:
-            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or any(r.get(k) for k in ("dhcp","dhcpStart","dhcpLimit","dhcpLease","ra")):raise ValueError("Invalid additional WAN protocol")
+            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or any(r.get(k) for k in ("dhcp","dhcpStart","dhcpLimit","dhcpLease","ra")) or "dhcpv6" in r:raise ValueError("Invalid additional WAN protocol")
             if r["proto"]=="none":
                 if any(r.get(k) for k in ("ip","prefix","gateway","metric","dns","pd","mtu","mac","defaultRoute","ipv6Mode","dns6")):raise ValueError("Disabled WAN cannot specify addressing")
                 result.append(row);continue
@@ -114,18 +122,26 @@ def validate_additional_networks(value, settings=None):
     return json.dumps(result,separators=(",",":")) if result else ""
 
 def validate_hotspots(value, settings=None):
-    settings=settings or {}
     try:rows=json.loads(value)
     except (ValueError,TypeError):raise ValueError("Invalid hotspot configuration")
     if len(value)>1024 or not isinstance(rows,list) or len(rows)>4:raise ValueError("Maximum four additional hotspots")
     ids=set();ssids=set();result=[]
-    if settings.get("wifiSsid"):
-        ssids.add(settings["wifiSsid"])
-        if settings.get("wifiLayout")=="split":ssids.update(settings["wifiSsid"]+"-"+band for band in ("2G","5G","6G"))
+    main=(settings or {}).get("wifiSsid","")
+    main_names={main} if main else set()
+    if main and settings.get("wifiLayout")=="split":
+        main_names.update(main+"-"+band for band in ("2G","5G","6G"))
+    lans={r["port"] for r in json.loads(settings.get("additionalNetworks") or "[]") if r["role"]=="lan"} if settings is not None else set()
     for r in rows:
-        if not isinstance(r,dict) or not {"id","radio","ssid","isolate"}.issubset(r) or set(r)-{"id","radio","ssid","isolate","enabled","hidden","encryption"} or any(not isinstance(v,str) for v in r.values()) or not re.fullmatch(r"h[1-4]",r["id"]) or r["id"] in ids or not re.fullmatch(r"radio[0-7]",r["radio"]) or r["isolate"] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
-        if not r["ssid"].strip() or any(ord(c)<32 or ord(c)==127 for c in r["ssid"]) or len(r["ssid"].encode("utf8"))>32 or r["ssid"] in ssids:raise ValueError("Hotspot SSID must be unique and 1-32 bytes")
+        if not isinstance(r,dict) or not {"id","radio","ssid","isolate"}.issubset(r) or set(r)-{"id","radio","ssid","isolate","enabled","hidden","encryption","network"} or any(not isinstance(v,str) for v in r.values()) or not re.fullmatch(r"h[1-4]",r["id"]) or r["id"] in ids or not re.fullmatch(r"radio[0-7]",r["radio"]) or r["isolate"] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
+        if not r["ssid"].strip() or any(ord(c)<32 or ord(c)==127 for c in r["ssid"]) or len(r["ssid"].encode("utf8"))>32:raise ValueError("Hotspot SSID must be 1-32 bytes")
+        if r["ssid"] in main_names:raise ValueError("Hotspot SSID conflicts with the Main AP")
+        if r["ssid"] in ssids:raise ValueError("Hotspot SSID is already in use by another hotspot")
         opts={}
+        if "network" in r:
+            network=r["network"]
+            if network!="lan" and (not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",network) or settings is not None and network not in lans):
+                raise ValueError("Choose an existing LAN for the hotspot")
+            opts["network"]=network
         for key in ("enabled","hidden"):
             if key in r:
                 if r[key] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
@@ -284,6 +300,7 @@ def validate_settings(raw):
         if not out.get("lanIp"):raise ValueError("Additional interfaces require a configured main LAN")
         out["additionalNetworks"]=validate_additional_networks(out["additionalNetworks"],out)
     else:out.pop("additionalNetworks",None)
+    if out.get("lanDhcpv6")=="1" and out.get("lanIPv6")!="1":raise ValueError("LAN DHCPv6 requires router advertisements")
     if out.get("hotspots"):out["hotspots"]=validate_hotspots(out["hotspots"],out)
     else:out.pop("hotspots",None)
     if raw.get("hotspotKeys"):out["hotspotKeys"]=validate_hotspot_keys(raw["hotspotKeys"],out)
@@ -356,10 +373,22 @@ def validate_feature_packages(settings,selected):
     if settings.get("serviceCloudflared")=="1" and "cloudflared" not in selected:raise ValueError("Enable Cloudflared only with its package installed")
     return settings
 
+def set_value(key,value):return "uci -q set "+shlex.quote(key+"="+value)
+
+def lan_ra_commands(section, dhcpv6):
+    commands=[set_value(section+".ra","server"),
+              set_value(section+".dhcpv6","disabled" if dhcpv6=="0" else "server")]
+    if dhcpv6 is None:return commands
+    flags=("managed-config","other-config") if dhcpv6=="1" else ("none",)
+    return [*commands,set_value(section+".ra_slaac","1"),
+            "{ uci -q delete "+shlex.quote(section+".ra_flags")+" || true; }",
+            *["uci -q add_list "+shlex.quote(section+".ra_flags="+flag) for flag in flags]]
+
 def additional_network_commands(settings):
     """Only use unassigned, existing physical Ethernet ports; never move upstream ports."""
     rows=json.loads(settings["additionalNetworks"])
     credentials=json.loads(settings.get("extraWanCredentials","{}"))
+    bridged_ports={r["network"] for r in json.loads(settings.get("hotspots") or "[]") if r.get("network","lan")!="lan"}
     if not rows:return []
     lines=[". /lib/functions.sh","rustwrt_extra_networks() {",
            "  local lan_zone wan_zone lan_count wan_count",
@@ -386,6 +415,17 @@ def additional_network_commands(settings):
             '  if printf "%s\n" "$existing" | grep -Eq '+shlex.quote(r"(^|[^[:alnum:]_])"+port+r"([^[:alnum:]_]|$)")+'; then return 1; fi',
             '  ! uci -q get network.'+name+' >/dev/null || return 1',
             '  ! uci -q get dhcp.'+name+' >/dev/null || return 1'])
+        if r.get("zone")=="guest":
+            # Detect section names as well as existing zone/interface references.
+            reserved=r"(^|[^[:alnum:]_])("+name+"|rwg"+port[3:]+r"(_[[:alnum:]_]+)?)([^[:alnum:]_]|$)"
+            lines.append("  firewall_state=$(uci -q show firewall) || return 1")
+            lines.append('  if printf "%s" "$firewall_state" | grep -Eq '+shlex.quote(reserved)+'; then return 1; fi')
+        if port in bridged_ports:
+            lines.extend([
+                '  ! uci -q get network.'+name+'_bridge >/dev/null || return 1',
+                '  [ ! -e /sys/class/net/br-'+name+' ] || return 1',
+                '  case "$existing" in *br-'+name+'*) return 1;; esac',
+            ])
         if r.get("ipv6Mode"):
             lines.append('  ! uci -q get network.'+name+'v6 >/dev/null || return 1')
     cmds=[]
@@ -399,13 +439,37 @@ def additional_network_commands(settings):
         put("network.wan.metric","10")
     for r in rows:
         name="rw"+r["role"]+r["port"][3:];base="network."+name
-        put(base,"interface");put(base+".device",r["port"]);put(base+".proto","static" if r["proto"]=="static6" else r["proto"])
+        device=r["port"]
+        if device in bridged_ports:
+            bridge=base+"_bridge"
+            put(bridge,"device");put(bridge+".name","br-"+name);put(bridge+".type","bridge")
+            cmds.append("uci -q add_list "+shlex.quote(bridge+".ports="+device))
+            device="br-"+name
+        put(base,"interface");put(base+".device",device);put(base+".proto","static" if r["proto"]=="static6" else r["proto"])
         if r.get("mtu"):put(base+".mtu",r["mtu"])
         if r.get("mac"):put(base+".macaddr",r["mac"])
         if r["proto"]=="static":
             put(base+".ipaddr",r["ip"]);put(base+".netmask",CONFIG["netmasks"][r["prefix"]])
         if r["role"]=="lan":
-            cmds.append('uci -q add_list "firewall.$lan_zone.network='+name+'"')
+            if r.get("zone")=="guest":
+                zone="rwg"+r["port"][3:]
+                def section(suffix, kind, **options):
+                    section_key="firewall."+zone+suffix
+                    put(section_key,kind)
+                    for key,value in options.items():put(section_key+"."+key,value)
+                section("", "zone", name=zone, network=name, input="REJECT", output="ACCEPT", forward="REJECT")
+                section("_wan", "forwarding", src=zone, dest="wan")
+                section("_dns", "rule", src=zone, proto="tcp udp", dest_port="53", target="ACCEPT")
+                if r["dhcp"]=="1":
+                    section("_dhcp", "rule", src=zone, family="ipv4", proto="udp", src_port="68", dest_port="67", target="ACCEPT")
+                if r.get("ra")=="1":
+                    section("_nd", "rule", src=zone, family="ipv6", proto="icmp", target="ACCEPT")
+                    for kind in ("router-solicitation","neighbour-solicitation","neighbour-advertisement"):
+                        cmds.append("uci -q add_list firewall."+zone+"_nd.icmp_type="+kind)
+                    if r.get("dhcpv6")!="0":
+                        section("_dhcp6", "rule", src=zone, family="ipv6", proto="udp", src_port="546", dest_port="547", target="ACCEPT")
+            else:
+                cmds.append('uci -q add_list "firewall.$lan_zone.network='+name+'"')
             if r["dhcp"]=="1":
                 net=ipaddress.IPv4Network(f"{r['ip']}/{r['prefix']}",strict=False)
                 host=int(ipaddress.IPv4Address(r["ip"]))-int(net.network_address)
@@ -417,7 +481,7 @@ def additional_network_commands(settings):
                 put(base+".ip6assign","64")
                 if r["dhcp"]=="0":
                     put("dhcp."+name,"dhcp");put("dhcp."+name+".interface",name);put("dhcp."+name+".ignore","1");put("dhcp."+name+".dhcpv4","disabled")
-                for opt in ("ra","dhcpv6"):put("dhcp."+name+"."+opt,"server")
+                cmds.extend(lan_ra_commands("dhcp."+name,r.get("dhcpv6")))
                 put("dhcp."+name+".ndp","disabled")
             elif r["dhcp"]=="1":
                 for opt in ("ra","dhcpv6","ndp"):put("dhcp."+name+"."+opt,"disabled")
@@ -478,6 +542,14 @@ def hotspot_commands(settings):
     cmds=[]
     for r in rows:
         radio=r["radio"];name="rustwrt_"+r["id"]
+        target=r.get("network","lan")
+        if target!="lan":
+            target="rwlan"+target[3:]
+            lines.extend([
+                '  [ "$(uci -q get network.'+target+' || true)" = interface ] || return 1',
+                '  [ "$(uci -q get network.'+target+'.device || true)" = br-'+target+' ] || return 1',
+                '  [ "$(uci -q get network.'+target+'_bridge.type || true)" = bridge ] || return 1',
+            ])
         lines.extend(['  radio='+radio,'  wanted_ssid='+shlex.quote(r["ssid"]),
                       '  [ "$(uci -q get wireless.$radio)" = wifi-device ] || return 1',
                       '  config_get band "$radio" band; config_get hwmode "$radio" hwmode',
@@ -486,7 +558,7 @@ def hotspot_commands(settings):
                       '  ! uci -q get wireless.'+name+' >/dev/null || return 1',
                       '  blocked=0; config_foreach rustwrt_check_hotspot_iface wifi-iface',
                       '  [ "$blocked" = 0 ] || return 1'])
-        options=[(name,"wifi-iface"),(name+".device",radio),(name+".mode","ap"),(name+".network","lan"),(name+".ssid",r["ssid"]),(name+".encryption",r.get("encryption","psk2")),(name+".isolate",r["isolate"]),(name+".hidden",r.get("hidden","0")),(name+".disabled","1" if r.get("enabled")=="0" else "0")]
+        options=[(name,"wifi-iface"),(name+".device",radio),(name+".mode","ap"),(name+".network",target),(name+".ssid",r["ssid"]),(name+".encryption",r.get("encryption","psk2")),(name+".isolate",r["isolate"]),(name+".hidden",r.get("hidden","0")),(name+".disabled","1" if r.get("enabled")=="0" else "0")]
         if r.get("encryption")!="none":options.append((name+".key",keys[r["id"]]))
         if r.get("encryption") in ("sae","sae-mixed"):options.append((name+".ieee80211w","2" if r["encryption"]=="sae" else "1"))
         if r.get("enabled")!="0":options.append((radio+".disabled","0"))
@@ -494,7 +566,7 @@ def hotspot_commands(settings):
     lines.append("  if ! {")
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
     lines.extend(["  }; then","    uci -q revert wireless || true; return 1","  fi",
-                  "  uci commit wireless","}","rustwrt_hotspots || rustwrt_log 'Hotspots skipped: missing or incompatible radio, AP provider or existing configuration'"])
+                  "  uci commit wireless","}","rustwrt_hotspots || rustwrt_log 'Hotspots skipped: missing LAN or incompatible radio, AP provider or existing configuration'"])
     return lines
 
 def overlay_customization(overlay,settings):
@@ -530,7 +602,6 @@ def overlay_customization(overlay,settings):
            '  if [ "$1" -ne 0 ]; then rustwrt_log "First-boot settings failed (exit $1)"; fi',
            '}',
            "trap 'rustwrt_report_failure \"$?\"' EXIT"]
-    def set_value(key,value):return "uci -q set "+shlex.quote(key+"="+value)
     if settings.get("hostname") or settings.get("timezone"):
         lines.append("if uci -q get 'system.@system[0]' >/dev/null; then")
         if host:=settings.get("hostname"):lines.append("  "+set_value("system.@system[0].hostname",host))
@@ -619,8 +690,9 @@ def overlay_customization(overlay,settings):
     if dhcp:block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ]',dhcp,"dhcp")
     existing("dhcp.@dnsmasq[0]",opts("dhcp.@dnsmasq[0]",{"dnsRebind":"rebind_protection","dnsDnssec":"dnssec"}),"dhcp")
     if "lanIPv6" in settings:
-        val="server" if settings["lanIPv6"]=="1" else "disabled"
-        block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',[set_value("dhcp.lan.ra",val),set_value("dhcp.lan.dhcpv6",val)]+([set_value("dhcp.lan.ndp","disabled")] if val=="disabled" else []),"dhcp")
+        commands=lan_ra_commands("dhcp.lan",settings.get("lanDhcpv6")) if settings["lanIPv6"]=="1" else [
+            set_value("dhcp.lan."+option,"disabled") for option in ("ra","dhcpv6","ndp")]
+        block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',commands,"dhcp")
     if settings.get("wanMetric") and mode!="none":
         block('case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static) true;; *) false;; esac',[set_value("network.wan6.metric",settings["wanMetric"])],"network")
     if not mode or mode in ("dhcp","static"):
