@@ -85,4 +85,33 @@ class ImageSelectionTests(unittest.TestCase):
             (root/"kwrt-x86-64-squashfs-combined.img.gz").touch()
             with self.assertRaises(ValueError):validate_generated(root,("ext4-efi",))
             validate_generated(root,("ext4-efi","squashfs-bios"))
+    def test_native_board_pair_strict_publication(self):
+        from image_selection import simple_profile_choices,retain_profile_images
+        names={
+            "factory":"immortalwrt-25.12.2-ramips-mt7621-xiaomi_mi-router-3-pro-squashfs-factory.bin",
+            "sysupgrade":"immortalwrt-25.12.2-ramips-mt7621-xiaomi_mi-router-3-pro-squashfs-sysupgrade.bin",
+            "kernel":"immortalwrt-25.12.2-ramips-mt7621-xiaomi_mi-router-3-pro-initramfs-kernel.bin",
+        }
+        meta=[{"type":kind,"name":name} for kind,name in names.items()]
+        self.assertEqual(simple_profile_choices(meta),("factory","sysupgrade"))
+        ctx=("immortalwrt","ramips/mt7621","25.12.2","xiaomi_mi-router-3-pro")
+        self.assertEqual(validate_image_types("sysupgrade,factory",*ctx,images=meta),("factory","sysupgrade"))
+        self.assertEqual(validate_image_types("sysupgrade",*ctx,images=meta),("sysupgrade",))
+        for bad in ("ext4-efi","kernel","factory,factory","factory,sysupgrade,other"):
+            with self.assertRaises(ValueError):validate_image_types(bad,*ctx,images=meta)
+        for invalid in (meta+[{"type":"sdcard","name":"fixture.img.gz"}],
+                        meta+[meta[0]],meta[:1],meta[:2]+[{"type":"kernel","name":"fixture.bin"},{"type":"factory","name":"fixture-nand-factory.bin"}]):
+            with self.assertRaises(ValueError):validate_image_types("factory",*ctx,images=invalid)
+        with self.assertRaises(ValueError):validate_image_types("factory","kwrt","ramips/mt7621","25.12","xiaomi_mi-router-3-pro",images=meta)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            for name in names.values():(root/name).write_bytes(b"firmware")
+            (root/"firmware.manifest").write_text("metadata")
+            retain_profile_images(root,("sysupgrade",),meta)
+            self.assertEqual(sorted(p.name for p in root.iterdir()),["firmware.manifest",names["sysupgrade"]])
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp);(root/names["factory"]).touch()
+            with self.assertRaisesRegex(ValueError,"did not produce"):
+                retain_profile_images(root,("sysupgrade",),meta)
+            self.assertTrue((root/names["factory"]).exists())
 if __name__=="__main__":unittest.main()

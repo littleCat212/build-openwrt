@@ -4,22 +4,38 @@ from pathlib import Path
 import struct
 import zlib
 from kwrt_ext4 import enable_kwrt_ext4
+from branding import IMAGE
 
 TYPES=("ext4-efi","ext4-bios","squashfs-efi","squashfs-bios")
 VM_TYPES=("vmdk","vhdx","qcow2")
 OUTPUT_TYPES=TYPES+VM_TYPES+("rootfs-tar",)
+PROFILE_TYPES=("factory","sysupgrade")
+def simple_profile_choices(images):
+    """Only expose standard single-file squashfs pairs, not board-specific flash layouts."""
+    if not isinstance(images,list):return ()
+    counts={kind:0 for kind in PROFILE_TYPES}
+    for image in images:
+        if not isinstance(image,dict) or image.get("type") not in (*PROFILE_TYPES,"kernel"):return ()
+        kind=image["type"]
+        if kind in counts:
+            name=image.get("name")
+            if not isinstance(name,str) or not name.endswith("-squashfs-"+kind+".bin"):return ()
+            counts[kind]+=1
+    return PROFILE_TYPES if all(counts[kind]==1 for kind in PROFILE_TYPES) else ()
 def native_types(types):
     requested=set(types)
     if requested.intersection(VM_TYPES):requested.add("ext4-efi")
     return tuple(t for t in TYPES if t in requested)+(("rootfs-tar",) if "rootfs-tar" in requested else ())
 def uses_ext4(types):return any(t.startswith("ext4-") or t in VM_TYPES for t in types)
-def validate_image_types(value,source,target,version="",profile=""):
+def validate_image_types(value,source,target,version="",profile="",images=None):
     if not value:
         return ()
     if source in ("openwrt","immortalwrt","kwrt") and target=="x86/64":
         available=OUTPUT_TYPES
     elif (source,target,profile)==("openwrt","armsr/armv8","generic") and version in ("24.10.8","25.12.6"):
         available=("ext4-efi","squashfs-efi")
+    elif source in ("openwrt","immortalwrt") and target!="x86/64" and simple_profile_choices(images):
+        available=PROFILE_TYPES
     else:
         raise ValueError("Image selection is unavailable for this firmware profile")
     types=value.split(",")
@@ -72,6 +88,22 @@ def validate_generated(folder,types):
     if actual-{None}!=set(types):
         raise ValueError("Native ImageBuilder did not produce exactly the requested combined images")
 
+def retain_profile_images(folder,types,profile_images):
+    """Publish only explicitly requested board-specific images after native generation.
+
+    ImageBuilder may need to produce multiple images internally. Fail closed if
+    an expected upstream filename is missing or duplicated.
+    """
+    if not types or set(types)-set(PROFILE_TYPES) or not simple_profile_choices(profile_images):
+        raise ValueError("Invalid profile firmware selection")
+    expected={image["name"] for image in profile_images if image["type"] in types}
+    if len(expected)!=len(types):raise ValueError("Ambiguous requested profile image names")
+    files=[p for p in Path(folder).rglob("*") if p.is_file() and not p.is_symlink() and IMAGE.search(p.name)]
+    for name in expected:
+        if sum(p.name==name for p in files)!=1:
+            raise ValueError("ImageBuilder did not produce exactly the requested profile firmware")
+    for path in files:
+        if path.name not in expected:path.unlink()
 
 FWTOOL_TRAILER=struct.Struct(">4sIB3sI")
 DISK_CHUNK=1024*1024

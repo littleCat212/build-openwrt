@@ -8,7 +8,7 @@ from rustwrt_feed import configure
 from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
 from kwrt_ext4 import enable_kwrt_ext4,require_ext4_images
-from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated,native_types,uses_ext4,convert_virtual_disks
+from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated,native_types,uses_ext4,convert_virtual_disks,retain_profile_images
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization,validate_build_credentials
 
 PHASE="validation"
@@ -116,15 +116,16 @@ def main():
         for key in json.loads(settings.get("hotspotKeys","{}")).values():print("::add-mask::"+key,flush=True)
         for pair in json.loads(settings.get("extraWanCredentials","{}")).values():
             for value in pair.values():print("::add-mask::"+value,flush=True)
-    image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target,version,profile)
-    if image_types and not uses_ext4(image_types):
-        settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     thirdparty=os.environ.get("FW_THIRDPARTY","")
     if thirdparty not in ("","1") or (source=="kwrt" and thirdparty):raise ValueError("Invalid third-party feed selection")
     base,packages=validate(source,version,target,profile,packages)
     phase("source")
     metadata=json.loads(get(base+"profiles.json"))
     if metadata.get("target")!=target or metadata.get("version_number")!=(version+"-SNAPSHOT" if source=="kwrt" else version) or profile not in metadata["profiles"]: raise ValueError("Unknown upstream profile")
+    profile_images=metadata["profiles"][profile].get("images",[])
+    image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target,version,profile,images=profile_images)
+    if image_types and not uses_ext4(image_types):
+        settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     validate_kernel_pin(settings,metadata)
     defaults=metadata.get("default_packages",[])+metadata["profiles"][profile].get("device_packages",[])
     phase("validation")
@@ -178,7 +179,11 @@ def main():
         print("RUSTWRT_EVENT:manifest_done",flush=True)
         phase("image")
         if settings.get("rootfsSize"):print(f"RUSTWRT_METRIC:rootfs:{int(settings['rootfsSize'])}:0:0",flush=True)
-        if image_types:
+        if image_types and set(image_types).issubset({"factory","sysupgrade"}):
+            run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))
+            if not staged.is_dir():raise ValueError("No ImageBuilder output directory")
+            retain_profile_images(staged,image_types,profile_images)
+        elif image_types:
             staged.mkdir()
             groups=build_groups(native_types(image_types))
             for index,group in enumerate(groups):
