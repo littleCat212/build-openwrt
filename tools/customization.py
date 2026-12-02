@@ -34,7 +34,7 @@ def validate_additional_networks(value, settings=None):
     if settings.get("lanIp"):add_range(settings["lanIp"],settings.get("lanPrefix","24"),True)
     if settings.get("wanMode")=="static" and settings.get("wanIp"):add_range(settings["wanIp"],settings["wanPrefix"],False)
     for r in rows:
-        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
+        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute","ipv6Mode","dns6") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
         ports.add(r["port"])
         opts={}
         if r.get("mtu"):
@@ -48,7 +48,7 @@ def validate_additional_networks(value, settings=None):
         if r["role"]=="lan":
             if r.get("proto")!="static" or r.get("dhcp") not in ("0","1") or r.get("gateway") or r.get("metric") or not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"]:raise ValueError("Additional LAN requires IP, prefix and DHCP setting")
             net=add_range(r["ip"],r["prefix"],True)
-            if r.get("pd") or r.get("defaultRoute"):raise ValueError("Invalid LAN setting")
+            if any(r.get(k) for k in ("pd","defaultRoute","ipv6Mode","dns6")):raise ValueError("Invalid LAN setting")
             if r.get("ra"):
                 if r["ra"] not in ("0","1"):raise ValueError("Invalid LAN IPv6 setting")
                 if r["ra"]=="1" and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for LAN RA")
@@ -73,9 +73,10 @@ def validate_additional_networks(value, settings=None):
         else:
             if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or any(r.get(k) for k in ("dhcp","dhcpStart","dhcpLimit","dhcpLease","ra")):raise ValueError("Invalid additional WAN protocol")
             if r["proto"]=="none":
-                if any(r.get(k) for k in ("ip","prefix","gateway","metric","dns","pd","mtu","mac","defaultRoute")):raise ValueError("Disabled WAN cannot specify addressing")
+                if any(r.get(k) for k in ("ip","prefix","gateway","metric","dns","pd","mtu","mac","defaultRoute","ipv6Mode","dns6")):raise ValueError("Disabled WAN cannot specify addressing")
                 result.append(row);continue
-            if r["proto"] in ("dhcpv6","static6") and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for IPv6 WAN")
+            if r.get("ipv6Mode") and (r["ipv6Mode"]!="dhcpv6" or r["proto"] not in ("dhcp","static","pppoe")):raise ValueError("Invalid additional WAN IPv6 mode")
+            if (r["proto"] in ("dhcpv6","static6") or r.get("ipv6Mode")) and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for IPv6 WAN")
             if not re.fullmatch(r"(?:0|[1-9][0-9]{0,3})",r.get("metric","")):raise ValueError("WAN route metric must be 0-9999")
             if r["metric"] in metrics:raise ValueError("WAN route metrics must be distinct")
             metrics.add(r["metric"]);row["metric"]=r["metric"]
@@ -100,8 +101,14 @@ def validate_additional_networks(value, settings=None):
                     if r["proto"] in ("dhcpv6","static6"):ipv6_unicast(ip)
                     else:ipaddress.IPv4Address(ip)
                 opts["dns"]=" ".join(dict.fromkeys(servers))
+            if r.get("ipv6Mode"):opts["ipv6Mode"]=r["ipv6Mode"]
+            if r.get("dns6"):
+                servers=r["dns6"].split()
+                if not r.get("ipv6Mode") or not servers or len(servers)>4:raise ValueError("Invalid additional WAN IPv6 DNS servers")
+                for ip in servers:ipv6_unicast(ip)
+                opts["dns6"]=" ".join(dict.fromkeys(servers))
             if r.get("pd"):
-                if r["proto"]!="dhcpv6" or r["pd"] not in ("auto","no"):raise ValueError("Invalid Prefix Delegation")
+                if r["proto"]!="dhcpv6" and not r.get("ipv6Mode") or r["pd"] not in ("auto","no"):raise ValueError("Invalid Prefix Delegation")
                 opts["pd"]=r["pd"]
         row.update(opts);result.append(row)
     return json.dumps(result,separators=(",",":")) if result else ""
@@ -192,7 +199,7 @@ def validate_settings(raw):
             if not re.fullmatch(r"0|[1-9][0-9]*",value) or len(value)>10 or not spec["min"]<=int(value)<=spec["max"]:invalid()
         elif kind=="rootfsExpand":
             if value.lower()=="auto":value="auto"
-            elif not re.fullmatch(r"[1-9][0-9]{0,7}",value) or not spec["min"]<=int(value)<=spec["max"]:invalid()
+            elif value!="0" and (not re.fullmatch(r"[1-9][0-9]{0,7}",value) or not spec["min"]<=int(value)<=spec["max"]):invalid()
         elif kind=="ipv4":ipaddress.IPv4Address(value)
         elif kind=="ipv6":ipv6_unicast(value)
         elif kind=="prefix":
@@ -219,7 +226,7 @@ def validate_settings(raw):
         elif kind=="theme":
             if not re.fullmatch(r"luci-theme-[a-z0-9][a-z0-9-]{0,63}",value):invalid()
         else:invalid()
-        out[key]=value
+        if key not in ("luciHome","ntpEnabled"):out[key]=value
     if value:=raw.get("rootPasswordHash"):
         if not re.fullmatch(r"\$6\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}",value):raise ValueError("Invalid root password hash")
         out["rootPasswordHash"]=value
@@ -267,7 +274,8 @@ def validate_settings(raw):
         net=ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False);router=int(ipaddress.IPv4Address(out['lanIp']))-int(net.network_address);start=int(out['dhcpStart']);end=start+int(out['dhcpLimit'])-1
         if end>=net.num_addresses-1 or start<=router<=end:raise ValueError("DHCP pool overlaps the router or exceeds the LAN subnet")
     if out.get("dhcpEnabled")=="0" and any(out.get(k) for k in ("dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP pool settings require an enabled DHCP server")
-    if out.get("rootfsExpandSize"):
+    if out.get("rootfsExpandSize")=="0":out["rootfsAutoExpand"]="0"
+    elif out.get("rootfsExpandSize"):
         initial=out.get("rootfsSize",CONFIG["x86RootfsSize"])
         if not 256<=int(initial)<=1024 or out.get("rootfsAutoExpand","1")!="1":raise ValueError("Invalid initial rootfs for expansion")
         if out["rootfsExpandSize"]!="auto" and int(out["rootfsExpandSize"])<int(initial):raise ValueError("Expansion target cannot be smaller than initial rootfs")
@@ -283,6 +291,7 @@ def validate_settings(raw):
     return out
 
 def validate_target_settings(settings,source,target):
+    if settings.get("additionalNetworks") and settings.get("portLayout") in ("swap","eth0"):raise ValueError("Port reassignment cannot be combined with additional interfaces")
     if settings.get("hotspots") and source not in ("openwrt","immortalwrt","kwrt"):raise ValueError("Hotspots require a native firmware build")
     if settings.get("additionalNetworks") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt") or settings.get("networkRole") in ("side","ap")):raise ValueError("Additional interfaces require x86/64 and Main router mode")
     if settings.get("portLayout") in ("swap","eth0") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Ethernet port assignment is limited to x86/64")
@@ -316,13 +325,14 @@ def validate_feature_packages(settings,selected):
     if settings.get("hotspots") and not any(re.fullmatch(r"(?:hostapd|wpad)(?:-mini|-basic|-mesh)?(?:-(?:mbedtls|openssl|wolfssl))?",p) for p in selected):raise ValueError("Hotspots require a compatible hostapd or wpad package")
     if settings.get("additionalNetworks"):
         for r in json.loads(settings["additionalNetworks"]):
-            for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(r["proto"],()):
+            required={"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(r["proto"],())
+            if r.get("ipv6Mode")=="dhcpv6":required+=("odhcp6c",)
+            for package in required:
                 if package not in selected:raise ValueError("WAN protocol requires "+package)
         if any(r["role"]=="lan" and r.get("ra")=="1" for r in json.loads(settings["additionalNetworks"])) and not {"odhcpd","odhcpd-ipv6only"}.intersection(selected):raise ValueError("Additional LAN IPv6 requires odhcpd")
         if not {"firewall4","firewall"}.intersection(selected):raise ValueError("Additional interfaces require a firewall package")
         if any(r["role"]=="lan" and r["dhcp"]=="1" for r in json.loads(settings["additionalNetworks"])) and not any(re.match(r"^dnsmasq(?:-|$)",p) for p in selected):raise ValueError("Additional LAN DHCP requires dnsmasq")
     if settings.get("wwanEnabled")=="1" and not set(CONFIG["wwanProviders"]).intersection(selected):raise ValueError("WWAN requires a WPA supplicant package")
-    if settings.get("luciHome") and not any(is_luci(p) for p in selected):raise ValueError("LuCI landing page requires LuCI")
     for key,names in CONFIG.get("packageBundles",{}).items():
         if settings.get(key)=="1" and not set(names)<=selected:raise ValueError("Required packages for "+CONFIG["fields"][key]["label"]+": "+", ".join(names))
     if settings.get("rootfsAutoExpand")=="1" and not {"parted","partx-utils","resize2fs"}<=selected:raise ValueError("RootFS expansion requires parted, partx-utils and resize2fs")
@@ -376,8 +386,14 @@ def additional_network_commands(settings):
             '  if printf "%s\n" "$existing" | grep -Eq '+shlex.quote(r"(^|[^[:alnum:]_])"+port+r"([^[:alnum:]_]|$)")+'; then return 1; fi',
             '  ! uci -q get network.'+name+' >/dev/null || return 1',
             '  ! uci -q get dhcp.'+name+' >/dev/null || return 1'])
+        if r.get("ipv6Mode"):
+            lines.append('  ! uci -q get network.'+name+'v6 >/dev/null || return 1')
     cmds=[]
     def put(k,v):cmds.append("uci -q set "+shlex.quote(k+"="+v))
+    if any(r.get("ra")=="1" for r in rows):
+        # A main LAN asking for /60 can consume a delegated /62 before the
+        # additional LAN gets one. Allow distinct SLAAC /64s on native x86.
+        cmds.append('if [ -n "$(uci -q get network.lan.ip6assign || true)" ]; then uci -q set network.lan.ip6assign=64; fi')
     if "wanMetric" not in settings and any(r["role"]=="wan" and r["proto"]!="none" for r in rows) and settings.get("wanMode") in ("dhcp","static","pppoe"):
         lines.append('  [ "$(uci -q get network.wan.proto)" = '+shlex.quote(settings["wanMode"])+' ] || return 1')
         put("network.wan.metric","10")
@@ -410,7 +426,7 @@ def additional_network_commands(settings):
                 put(base+".auto","0");continue
             put(base+".metric",r["metric"])
             if r.get("defaultRoute"):put(base+".defaultroute",r["defaultRoute"])
-            if r["proto"] in ("dhcp","static","pppoe"):put(base+".ipv6","0")
+            if r["proto"] in ("dhcp","static","pppoe"):put(base+".ipv6","1" if r.get("ipv6Mode") else "0")
             if r["proto"]=="static" and r.get("defaultRoute")!="0":put(base+".gateway",r["gateway"])
             elif r["proto"]=="static6":
                 put(base+".ip6addr",r["ip"]+"/"+r["prefix"])
@@ -423,6 +439,17 @@ def additional_network_commands(settings):
                 put(base+".peerdns","0")
                 for ip in r["dns"].split():cmds.append("uci -q add_list "+shlex.quote(base+".dns="+ip))
             cmds.append('uci -q add_list "firewall.$wan_zone.network='+name+'"')
+            if r.get("ipv6Mode"):
+                v6=base+"v6"
+                put(v6,"interface");put(v6+".proto","dhcpv6")
+                put(v6+".device","@"+name if r["proto"]=="pppoe" else r["port"])
+                put(v6+".metric",r["metric"])
+                if r.get("defaultRoute"):put(v6+".defaultroute",r["defaultRoute"])
+                put(v6+".reqaddress","try");put(v6+".reqprefix",r.get("pd","no"))
+                if r.get("dns6"):
+                    put(v6+".peerdns","0")
+                    for ip in r["dns6"].split():cmds.append("uci -q add_list "+shlex.quote(v6+".dns="+ip))
+                cmds.append('uci -q add_list "firewall.$wan_zone.network='+name+'v6"')
     lines.append("  if ! {")
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
     lines.extend(["  }; then","    uci -q revert network || true; uci -q revert firewall || true; uci -q revert dhcp || true; return 1","  fi",
@@ -491,7 +518,6 @@ def overlay_customization(overlay,settings):
         link=overlay/"etc/rc.d/S99rustwrt-rootfs-expand"
         link.parent.mkdir(parents=True,exist_ok=True)
         if not link.is_symlink():link.symlink_to("../init.d/rustwrt-rootfs-expand")
-    if not settings:return None
     lines=["#!/bin/sh","# RustWRT structured first-boot settings. No arbitrary user script.","set -e",
            'rustwrt_log() {',
            '  if [ ! -S /dev/log ] && [ -w /dev/kmsg ]; then',
@@ -535,10 +561,16 @@ def overlay_customization(overlay,settings):
     def existing(section,commands,config):block("uci -q get "+shlex.quote(section)+" >/dev/null",commands,config)
     def opts(section,mapping):return [set_value(section+"."+option,settings[key]) for key,option in mapping.items() if key in settings]
     existing("system.@system[0]",opts("system.@system[0]",{"logSize":"log_size"}),"system")
-    ntp=opts("system.ntp",{"ntpEnabled":"enabled"})
+    ntp=['[ "$(uci -q get system.ntp || true)" = timeserver ] || uci -q set system.ntp=timeserver',
+         set_value("system.ntp.enabled","1")]
     if settings.get("ntpServers"):
         ntp += ["uci -q delete system.ntp.server || true"]+["uci -q add_list "+shlex.quote("system.ntp.server="+x) for x in settings["ntpServers"].split()]
-    existing("system.ntp",ntp,"system")
+    else:
+        ntp += ['if ! uci -q get system.ntp.server >/dev/null; then',
+                '  uci -q add_list system.ntp.server=0.openwrt.pool.ntp.org',
+                '  uci -q add_list system.ntp.server=1.openwrt.pool.ntp.org', 'fi']
+    block("[ -f /etc/config/system ]",ntp,"system")
+    lines.append("[ ! -x /etc/init.d/sysntpd ] || /etc/init.d/sysntpd enable")
     if theme:=settings.get("theme"):
         # Read package-provided theme mapping instead of guessing media path.
         title=theme.removeprefix("luci-theme-")
@@ -750,12 +782,6 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
             '    uci -q revert network; uci -q revert wireless; uci -q revert firewall; return 1',
             '  fi','  uci commit firewall && uci commit network && uci commit wireless',
             '}','rustwrt_wwan || rustwrt_log "WWAN skipped: required radio, supplicant or WAN firewall zone unavailable"'])
-    if settings.get("luciHome"):
-        route={"overview":"admin/status/overview","interfaces":"admin/network/network","system":"admin/system/system"}[settings["luciHome"]]
-        # Only replace the stock index redirect; leave nonstandard vendor portals intact.
-        lines.extend(['if [ -f /www/index.html ] && [ ! -L /www/index.html ] && [ "$(wc -c < /www/index.html)" -lt 2048 ] && grep -q "/cgi-bin/luci" /www/index.html && grep -qi "http-equiv=.*refresh" /www/index.html; then',
-            '  printf %s '+shlex.quote('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/cgi-bin/luci/'+route+'"><a href="/cgi-bin/luci/'+route+'">LuCI</a>')+' > /www/index.html',
-            'fi'])
     if settings.get("additionalNetworks"):lines.extend(additional_network_commands(settings))
     if settings.get("hotspots"):lines.extend(hotspot_commands(settings))
     lines.append("exit 0")

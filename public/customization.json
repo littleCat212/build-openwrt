@@ -102,6 +102,7 @@
       "placeholder": "0.pool.ntp.org"
     },
     "ntpEnabled": {
+      "legacy": true,
       "group": "advancedSettings",
       "label": "NTP client",
       "type": "enum",
@@ -335,6 +336,7 @@
       "placeholder": "256"
     },
     "rootfsAutoExpand": {
+      "legacy": true,
       "group": "storage",
       "label": "Automatically expand ext4 root filesystem on boot",
       "type": "enum",
@@ -361,13 +363,13 @@
       }
     },
     "webserver": {
-      "group": "advancedSettings",
+      "group": "webserver",
       "label": "LuCI web server",
       "type": "enum",
       "options": {
         "uhttpd": "uHTTPd",
         "nginx": "Nginx",
-        "lighttpd": "Lighttpd (native CGI, experimental)"
+        "lighttpd": "Lighttpd"
       }
     },
     "serviceCloudflared": {
@@ -483,8 +485,8 @@
       }
     },
     "networkRole": {
-      "group": "lan",
-      "label": "Network role",
+      "group": "system",
+      "label": "Router mode",
       "type": "enum",
       "options": {
         "router": "Main router",
@@ -639,6 +641,7 @@
       "type": "ssid"
     },
     "luciHome": {
+      "legacy": true,
       "group": "advancedSettings",
       "label": "LuCI landing page",
       "type": "enum",
@@ -687,7 +690,6 @@
     "timezone": "Asia/Ho_Chi_Minh",
     "lanIp": "192.168.2.1",
     "lanPrefix": "24",
-    "ntpEnabled": "1",
     "logSize": "128",
     "dhcpLease": "12h",
     "dnsRebind": "1",

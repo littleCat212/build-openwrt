@@ -57,7 +57,7 @@ class AdditionalNetworks(unittest.TestCase):
         validate_feature_packages(s,{"firewall4","dnsmasq","odhcpd-ipv6only"})
         with tempfile.TemporaryDirectory() as tmp:
             path=overlay_customization(Path(tmp),s);script=path.read_text()
-            for frag in ("dhcp.rwlan2.dhcp_option=6,9.9.9.9,1.1.1.1","network.rwlan2.ip6assign=64","dhcp.rwlan2.ra=server","network.rwwan3.defaultroute=0"):
+            for frag in ("dhcp.rwlan2.dhcp_option=6,9.9.9.9,1.1.1.1","network.lan.ip6assign=64","network.rwlan2.ip6assign=64","dhcp.rwlan2.ra=server","network.rwwan3.defaultroute=0"):
                 self.assertIn(frag,script)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
 
@@ -70,3 +70,20 @@ class AdditionalNetworks(unittest.TestCase):
             self.assertIn("network.rwwan4.defaultroute=0",text)
             self.assertNotIn("network.rwwan3.gateway=",text)
             self.assertNotIn("network.rwwan4.ip6gw=",text)
+
+    def test_dual_stack_wan_has_independent_ipv6_and_prefix_delegation(self):
+        dual={**WAN,"ipv6Mode":"dhcpv6","pd":"auto","dns":"9.9.9.9","dns6":"2606:4700:4700::1111"}
+        other={"role":"wan","port":"eth4","proto":"dhcp","metric":"200","ipv6Mode":"dhcpv6","pd":"no"}
+        s=validate_settings(settings([dual,other]))
+        with self.assertRaisesRegex(ValueError,"odhcp6c"):validate_feature_packages(s,{"firewall4"})
+        validate_feature_packages(s,{"firewall4","odhcp6c"})
+        with self.assertRaisesRegex(ValueError,"Port reassignment"):validate_target_settings({**s,"portLayout":"swap"},"kwrt","x86/64")
+        with self.assertRaises(ValueError):validate_settings({**settings([dual]),"ipv6Routing":"off"})
+        with self.assertRaises(ValueError):validate_settings(settings([{**dual,"ipv6Mode":"","pd":""}]))
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),s)
+            text=path.read_text()
+            for fragment in ("network.rwwan3.dns=9.9.9.9","network.rwwan3v6.device=eth3","network.rwwan3v6.reqprefix=auto","network.rwwan3v6.dns=2606:4700:4700::1111","network.rwwan4v6.reqprefix=no","firewall.$wan_zone.network=rwwan3v6"):
+                self.assertIn(fragment,text)
+            self.assertNotIn("network.wan6.dns=",text)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)

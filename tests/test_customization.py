@@ -79,7 +79,7 @@ class CustomizationTests(unittest.TestCase):
 
     def test_wwan_and_luci_landing(self):
         good={"wwanEnabled":"1","wwanRadio":"radio0","wwanSsid":"Fixture 'test'","wwanPsk":"a"*64,"networkRole":"router","luciHome":"interfaces"}
-        self.assertEqual(validate_settings(good),good)
+        self.assertEqual(validate_settings(good),{key:value for key,value in good.items() if key!="luciHome"})
         for changes in ({"wwanRadio":"../evil"},{"networkRole":"ap"},{"wwanEnabled":"0"}):
             with self.assertRaises(ValueError):validate_settings({**good,**changes})
         with self.assertRaises(ValueError):validate_feature_packages(good,{"luci"})
@@ -89,7 +89,7 @@ class CustomizationTests(unittest.TestCase):
             self.assertIn("network.wwan.proto=dhcp",text)
             self.assertIn("wireless.rustwrt_wwan.mode=sta",text)
             self.assertIn("firewall.$zone.network=wwan",text)
-            self.assertIn("admin/network/network",text)
+            self.assertNotIn("admin/network/network",text)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(p)],check=True)
     def test_guarded_port_layout_and_ipv6(self):
         good={"portLayout":"eth0","ipv6Routing":"off","lanIPv6":"0","wanMode":"dhcp"}
@@ -122,8 +122,13 @@ class CustomizationTests(unittest.TestCase):
             path=overlay_customization(Path(tmp),settings)
             text=path.read_text();self.assertIn("luci.main.lang=vi",text);self.assertIn("system.@system[0].timezone=ICT-7",text);self.assertIn("network.lan.ipaddr=192.168.88.1",text);self.assertIn("network.lan.netmask=255.255.255.0",text);self.assertIn("network.lan.proto",text)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
-    def test_no_customization(self):
-        with tempfile.TemporaryDirectory() as tmp:self.assertIsNone(overlay_customization(Path(tmp),{}))
+    def test_required_ntp_without_other_customization(self):
+        for raw in ({},{"ntpEnabled":"0"},{"ntpServers":"time.example.org"}):
+            with tempfile.TemporaryDirectory() as tmp:
+                text=overlay_customization(Path(tmp),validate_settings(raw)).read_text()
+                self.assertIn("system.ntp.enabled=1",text)
+                self.assertIn("/etc/init.d/sysntpd enable",text)
+                self.assertIn(raw.get("ntpServers","0.openwrt.pool.ntp.org"),text)
     def test_invalid_settings(self):
         for bad in [{"hostname":"a;id"},{"hostname":"-bad"},{"timezone":"/tmp/evil"},{"language":"xx"},{"lanIp":"8.8.8.8"},{"lanIp":"192.168.0.255"},{"lanIp":"192.168.1.0"},{"lanIp":"192.168.1.128","lanPrefix":"25"},{"lanIp":"192.168.01.1"},{"lanPrefix":"99"},{"script":"id"}]:
             with self.subTest(bad=bad),self.assertRaises(ValueError):validate_settings(bad)
