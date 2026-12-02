@@ -95,14 +95,14 @@
       "placeholder": "RustWRT"
     },
     "ntpServers": {
-      "group": "system",
+      "group": "advancedSettings",
       "label": "NTP servers",
       "type": "hosts",
       "max": 6,
       "placeholder": "0.pool.ntp.org"
     },
     "ntpEnabled": {
-      "group": "system",
+      "group": "advancedSettings",
       "label": "NTP client",
       "type": "enum",
       "options": {
@@ -111,7 +111,7 @@
       }
     },
     "logSize": {
-      "group": "system",
+      "group": "advancedSettings",
       "label": "System log size (KiB)",
       "type": "integer",
       "min": 64,
@@ -123,7 +123,7 @@
       "type": "theme"
     },
     "lanMtu": {
-      "group": "lan",
+      "group": "advancedSettings",
       "label": "LAN MTU",
       "type": "integer",
       "min": 1280,
@@ -161,7 +161,7 @@
       "placeholder": "Enter WAN gateway"
     },
     "wanMtu": {
-      "group": "wan",
+      "group": "advancedSettings",
       "label": "WAN MTU",
       "type": "integer",
       "min": 1280,
@@ -169,7 +169,7 @@
       "placeholder": "1500"
     },
     "wanMac": {
-      "group": "wan",
+      "group": "advancedSettings",
       "label": "WAN MAC clone",
       "type": "mac",
       "placeholder": "No MAC clone"
@@ -211,7 +211,7 @@
       "placeholder": "1.1.1.1"
     },
     "dnsRebind": {
-      "group": "lanNetwork",
+      "group": "advancedSettings",
       "label": "DNS rebinding protection",
       "type": "enum",
       "options": {
@@ -220,7 +220,7 @@
       }
     },
     "dnsDnssec": {
-      "group": "lanNetwork",
+      "group": "advancedSettings",
       "label": "DNSSEC validation",
       "type": "enum",
       "options": {
@@ -229,7 +229,7 @@
       }
     },
     "lanIPv6": {
-      "group": "lanNetwork",
+      "group": "ipv6",
       "label": "LAN router advertisements / DHCPv6",
       "type": "enum",
       "options": {
@@ -238,7 +238,7 @@
       }
     },
     "wanPrefixDelegation": {
-      "group": "wanNetwork",
+      "group": "ipv6",
       "label": "WAN IPv6 prefix delegation",
       "type": "enum",
       "options": {
@@ -287,7 +287,7 @@
       }
     },
     "sshPort": {
-      "group": "security",
+      "group": "advancedSettings",
       "label": "SSH port (existing Dropbear instance)",
       "type": "integer",
       "min": 1,
@@ -300,7 +300,7 @@
       "placeholder": "No additional public key"
     },
     "httpsRedirect": {
-      "group": "webserver",
+      "group": "securityWeb",
       "label": "Redirect HTTP to HTTPS",
       "type": "enum",
       "options": {
@@ -309,7 +309,7 @@
       }
     },
     "flowOffload": {
-      "group": "performance",
+      "group": "advancedSettings",
       "label": "Software flow offloading",
       "type": "enum",
       "options": {
@@ -318,7 +318,7 @@
       }
     },
     "packetSteering": {
-      "group": "performance",
+      "group": "advancedSettings",
       "label": "Packet steering",
       "type": "enum",
       "options": {
@@ -328,11 +328,11 @@
     },
     "rootfsSize": {
       "group": "storage",
-      "label": "Root filesystem size (MiB, x86/64)",
+      "label": "Initial root filesystem (MiB)",
       "type": "integer",
-      "min": 128,
-      "max": 4096,
-      "placeholder": "512"
+      "min": 256,
+      "max": 1024,
+      "placeholder": "256"
     },
     "rootfsAutoExpand": {
       "group": "storage",
@@ -345,11 +345,11 @@
     },
     "rootfsExpandSize": {
       "group": "storage",
-      "label": "Root filesystem size after expansion (MiB or Auto)",
+      "label": "Final root filesystem (MiB or auto)",
       "type": "rootfsExpand",
-      "min": 128,
+      "min": 256,
       "max": 16777216,
-      "placeholder": "Auto"
+      "placeholder": "e.g. 4096 or auto"
     },
     "serviceUpnp": {
       "group": "services",
@@ -361,7 +361,7 @@
       }
     },
     "webserver": {
-      "group": "webserver",
+      "group": "advancedSettings",
       "label": "LuCI web server",
       "type": "enum",
       "options": {
@@ -469,7 +469,7 @@
       "placeholder": "fe80::1"
     },
     "wanDns6": {
-      "group": "wanNetwork",
+      "group": "ipv6",
       "label": "WAN DNS servers (IPv6)",
       "type": "ipv6list",
       "max": 6,
@@ -490,7 +490,7 @@
       "type": "enum",
       "options": {
         "router": "Main router",
-        "side": "Side router",
+        "side": "Side router / Access point (LAN uplink)",
         "ap": "Access point (LAN uplink)"
       }
     },
@@ -507,7 +507,7 @@
       "max": 4
     },
     "dockerSupport": {
-      "group": "services",
+      "group": "bundles",
       "label": "Docker engine",
       "type": "enum",
       "options": {
@@ -516,7 +516,7 @@
       }
     },
     "sambaSupport": {
-      "group": "services",
+      "group": "bundles",
       "label": "Samba 4 server",
       "type": "enum",
       "options": {
@@ -525,7 +525,7 @@
       }
     },
     "nfsSupport": {
-      "group": "services",
+      "group": "bundles",
       "label": "NFS server",
       "type": "enum",
       "options": {
@@ -534,7 +534,7 @@
       }
     },
     "usbRtl8152": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB Ethernet (Realtek RTL8152/8153)",
       "type": "enum",
       "options": {
@@ -543,7 +543,7 @@
       }
     },
     "usbAx88179": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB Ethernet (ASIX AX88179)",
       "type": "enum",
       "options": {
@@ -552,7 +552,7 @@
       }
     },
     "usbMt76": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB Wi-Fi (MediaTek MT76x2U)",
       "type": "enum",
       "options": {
@@ -561,7 +561,7 @@
       }
     },
     "usbRtlWifi": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB Wi-Fi (Realtek RTL8xxxU)",
       "type": "enum",
       "options": {
@@ -570,7 +570,7 @@
       }
     },
     "usbStorage": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB storage",
       "type": "enum",
       "options": {
@@ -579,7 +579,7 @@
       }
     },
     "usbQmi": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB QMI modem",
       "type": "enum",
       "options": {
@@ -588,7 +588,7 @@
       }
     },
     "usbMbim": {
-      "group": "hardware",
+      "group": "bundles",
       "label": "USB MBIM modem",
       "type": "enum",
       "options": {
@@ -597,7 +597,7 @@
       }
     },
     "portLayout": {
-      "group": "wan",
+      "group": "advancedSettings",
       "label": "Ethernet port assignment (x86/64)",
       "type": "enum",
       "options": {
@@ -607,7 +607,7 @@
       }
     },
     "ipv6Routing": {
-      "group": "lanNetwork",
+      "group": "ipv6",
       "label": "IPv6 routing",
       "type": "enum",
       "options": {
@@ -641,7 +641,7 @@
       "type": "ssid"
     },
     "luciHome": {
-      "group": "webserver",
+      "group": "advancedSettings",
       "label": "LuCI landing page",
       "type": "enum",
       "options": {
@@ -651,7 +651,7 @@
       }
     },
     "iptablesSupport": {
-      "group": "services",
+      "group": "bundles",
       "type": "enum",
       "label": "iptables compatibility (nftables backend)",
       "options": {
