@@ -1,7 +1,7 @@
 import json,sys,tempfile,unittest,shutil,subprocess
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
-from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization
+from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization,validate_build_credentials
 LAN={"role":"lan","port":"eth2","proto":"static","ip":"192.168.20.1","prefix":"24","dhcp":"1"}
 WAN={"role":"wan","port":"eth3","proto":"static","ip":"192.168.99.2","prefix":"24","gateway":"192.168.99.1","metric":"100"}
 def settings(rows):return {"networkRole":"router","lanIp":"192.168.2.1","lanPrefix":"24","additionalNetworks":json.dumps(rows)}
@@ -19,3 +19,24 @@ class AdditionalNetworks(unittest.TestCase):
     def test_invalid(self):
         for rows in ([LAN,{**WAN,"port":"eth2"}],[{**LAN,"ip":"192.168.2.1"}],[{**LAN,"port":"eth0"}],[LAN,{**WAN,"ip":"192.168.20.2","gateway":"192.168.20.254"}],[{**WAN,"gateway":"192.168.90.1"}],[{**LAN,"script":"id"}]):
             with self.assertRaises(ValueError):validate_settings(settings(rows))
+
+    def test_extended_wan_protocols(self):
+        ppp={"role":"wan","port":"eth3","proto":"pppoe","metric":"100"}
+        v6={"role":"wan","port":"eth4","proto":"dhcpv6","metric":"110"}
+        fixed={"role":"wan","port":"eth5","proto":"static6","metric":"120","ip":"2001:db8:2::2","prefix":"64","gateway":"fe80::1"}
+        off={"role":"wan","port":"eth6","proto":"none"}
+        raw=settings([ppp,v6,fixed,off]);creds=json.dumps({"eth3":{"username":"fixture-user","password":"fixture-secret"}})
+        s=validate_settings({**raw,"extraWanCredentials":creds})
+        validate_build_credentials(s)
+        with self.assertRaises(ValueError):validate_build_credentials(validate_settings(raw))
+        with self.assertRaises(ValueError):validate_settings({**raw,"ipv6Routing":"off"})
+        with self.assertRaises(ValueError):validate_settings(settings([fixed,{**fixed,"port":"eth7","metric":"130","ip":"2001:db8:2::3"}]))
+        with self.assertRaises(ValueError):validate_feature_packages(s,{"firewall4"})
+        validate_feature_packages(s,{"firewall4","ppp","ppp-mod-pppoe","odhcp6c"})
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),s);script=path.read_text()
+            for fragment in ("network.rwwan3.proto=pppoe","network.rwwan3.username=fixture-user","network.rwwan3.password=fixture-secret","network.rwwan4.proto=dhcpv6","network.rwwan4.reqprefix=no","network.rwwan5.proto=static","network.rwwan5.ip6addr=2001:db8:2::2/64","network.rwwan5.ip6gw=fe80::1","network.rwwan6.proto=none","network.rwwan6.auto=0"):
+                self.assertIn(fragment,script)
+            self.assertNotIn("firewall.$wan_zone.network=rwwan6",script)
+            self.assertEqual(path.stat().st_mode&0o777,0o700)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)

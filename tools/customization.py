@@ -2,7 +2,7 @@
 import ipaddress,json,re,shlex,secrets
 from pathlib import Path
 CONFIG=json.loads((Path(__file__).resolve().parents[1]/"public/customization.json").read_text(encoding="utf8"))
-FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys"}
+FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys","extraWanCredentials"}
 def ipv6_unicast(value):
     if not re.fullmatch(r"[0-9A-Fa-f:]+",value):raise ValueError("Invalid IPv6 address")
     address=ipaddress.IPv6Address(value)
@@ -13,8 +13,15 @@ def validate_additional_networks(value, settings=None):
     settings=settings or {}
     try:rows=json.loads(value)
     except (ValueError,TypeError):raise ValueError("Invalid additional interfaces")
-    if len(value)>1024 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
-    ports=set();metrics=set();ranges=[];result=[]
+    if len(value)>2048 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
+    ports=set();metrics=set();ranges=[];ranges6=[];result=[]
+    def add_range6(ip,prefix):
+        addr=ipv6_unicast(ip)
+        if not re.fullmatch(r"[1-9][0-9]{0,2}",prefix) or int(prefix)>128:raise ValueError("Invalid IPv6 prefix")
+        net=ipaddress.IPv6Network(f"{addr}/{prefix}",strict=False)
+        if any(net.overlaps(r) for r in ranges6):raise ValueError("IPv6 interface subnets overlap")
+        ranges6.append(net);return addr
+    if settings.get("wanMode")=="static6" and settings.get("wanIPv6"):add_range6(settings["wanIPv6"],settings["wanIPv6Prefix"])
     def add_range(ip,prefix,private_only):
         address=ipaddress.IPv4Address(ip)
         if prefix not in CONFIG["netmasks"]:raise ValueError("Invalid interface prefix")
@@ -34,7 +41,12 @@ def validate_additional_networks(value, settings=None):
             add_range(r["ip"],r["prefix"],True)
             row.update(ip=r["ip"],prefix=r["prefix"],dhcp=r["dhcp"])
         else:
-            if r.get("proto") not in ("dhcp","static") or r.get("dhcp") or not re.fullmatch(r"(?:[1-9][0-9]{2}|[1-9][0-9]{3})",r.get("metric","")):raise ValueError("Additional WAN requires DHCP or Static IPv4 and metric 100-9999")
+            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or r.get("dhcp"):raise ValueError("Invalid additional WAN protocol")
+            if r["proto"]=="none":
+                if any(r.get(k) for k in ("ip","prefix","gateway","metric")):raise ValueError("Disabled WAN cannot specify addressing")
+                result.append(row);continue
+            if r["proto"] in ("dhcpv6","static6") and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for IPv6 WAN")
+            if not re.fullmatch(r"(?:[1-9][0-9]{2}|[1-9][0-9]{3})",r.get("metric","")):raise ValueError("WAN route metric must be 100-9999")
             if r["metric"] in metrics:raise ValueError("WAN route metrics must be distinct")
             metrics.add(r["metric"]);row["metric"]=r["metric"]
             if r["proto"]=="static":
@@ -42,7 +54,12 @@ def validate_additional_networks(value, settings=None):
                 net=add_range(r["ip"],r["prefix"],False);g=ipaddress.IPv4Address(r["gateway"])
                 if g not in net or g in (net.network_address,net.broadcast_address,ipaddress.IPv4Address(r["ip"])):raise ValueError("WAN gateway must be a distinct host in the WAN subnet")
                 row.update(ip=r["ip"],prefix=r["prefix"],gateway=r["gateway"])
-            elif any(r.get(k) for k in ("ip","prefix","gateway")):raise ValueError("DHCP WAN cannot specify a static address")
+            elif r["proto"]=="static6":
+                if not all(r.get(k) for k in ("ip","prefix","gateway")):raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
+                addr=add_range6(r["ip"],r["prefix"]);gateway=ipv6_unicast(r["gateway"])
+                if addr==gateway or addr.is_link_local:raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
+                row.update(ip=str(addr),prefix=r["prefix"],gateway=str(gateway))
+            elif any(r.get(k) for k in ("ip","prefix","gateway")):raise ValueError("Dynamic WAN cannot specify a static address")
         result.append(row)
     return json.dumps(result,separators=(",",":")) if result else ""
 
@@ -67,6 +84,15 @@ def validate_hotspot_keys(value,settings):
     ids=[r["id"] for r in json.loads(settings.get("hotspots","[]"))]
     if not ids or not isinstance(keys,dict) or set(keys)!=set(ids) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in keys.values()):raise ValueError("Invalid hotspot keys")
     return json.dumps({k:keys[k] for k in ids},separators=(",",":"))
+
+def validate_extra_wan_credentials(value,settings):
+    try:data=json.loads(value)
+    except (TypeError,ValueError):raise ValueError("Invalid additional PPPoE credentials")
+    ports=[r["port"] for r in json.loads(settings.get("additionalNetworks","[]")) if r["proto"]=="pppoe"]
+    if not ports or not isinstance(data,dict) or set(data)!=set(ports):raise ValueError("Invalid additional PPPoE credentials")
+    for pair in data.values():
+        if not isinstance(pair,dict) or set(pair)!={"username","password"} or any(not isinstance(v,str) or not re.fullmatch(r"[ -~]{1,128}",v) for v in pair.values()):raise ValueError("Invalid additional PPPoE credentials")
+    return json.dumps({p:{"username":data[p]["username"],"password":data[p]["password"]} for p in ports},separators=(",",":"))
 
 def validate_settings(raw):
     if raw is None or raw=="":return {}
@@ -199,6 +225,7 @@ def validate_settings(raw):
     if out.get("hotspots"):out["hotspots"]=validate_hotspots(out["hotspots"],out)
     else:out.pop("hotspots",None)
     if raw.get("hotspotKeys"):out["hotspotKeys"]=validate_hotspot_keys(raw["hotspotKeys"],out)
+    if raw.get("extraWanCredentials"):out["extraWanCredentials"]=validate_extra_wan_credentials(raw["extraWanCredentials"],out)
     return out
 
 def validate_target_settings(settings,source,target):
@@ -209,6 +236,7 @@ def validate_target_settings(settings,source,target):
     return settings
 
 def validate_build_credentials(settings):
+    if any(r["proto"]=="pppoe" for r in json.loads(settings.get("additionalNetworks","[]"))) and not settings.get("extraWanCredentials"):raise ValueError("Enter PPPoE credentials for each WAN")
     if settings.get("hotspots") and not settings.get("hotspotKeys"):raise ValueError("Enter a password for each hotspot")
     if (settings.get("wwanEnabled")=="1")!=bool(settings.get("wwanPsk")):raise ValueError("WWAN requires its WPA2 key")
     if settings.get("wanMode")=="pppoe" and not (settings.get("wanUsername") and settings.get("wanPassword")):raise ValueError("Enter PPPoE username and password")
@@ -229,6 +257,9 @@ def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
     if settings.get("hotspots") and not any(re.fullmatch(r"(?:hostapd|wpad)(?:-mini|-basic|-mesh)?(?:-(?:mbedtls|openssl|wolfssl))?",p) for p in selected):raise ValueError("Hotspots require a compatible hostapd or wpad package")
     if settings.get("additionalNetworks"):
+        for r in json.loads(settings["additionalNetworks"]):
+            for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(r["proto"],()):
+                if package not in selected:raise ValueError("WAN protocol requires "+package)
         if not {"firewall4","firewall"}.intersection(selected):raise ValueError("Additional interfaces require a firewall package")
         if any(r["role"]=="lan" and r["dhcp"]=="1" for r in json.loads(settings["additionalNetworks"])) and not any(re.match(r"^dnsmasq(?:-|$)",p) for p in selected):raise ValueError("Additional LAN DHCP requires dnsmasq")
     if settings.get("wwanEnabled")=="1" and not set(CONFIG["wwanProviders"]).intersection(selected):raise ValueError("WWAN requires a WPA supplicant package")
@@ -259,6 +290,7 @@ def validate_feature_packages(settings,selected):
 def additional_network_commands(settings):
     """Only use unassigned, existing physical Ethernet ports; never move upstream ports."""
     rows=json.loads(settings["additionalNetworks"])
+    credentials=json.loads(settings.get("extraWanCredentials","{}"))
     if not rows:return []
     lines=[". /lib/functions.sh","rustwrt_extra_networks() {",
            "  local lan_zone wan_zone lan_count wan_count",
@@ -286,12 +318,16 @@ def additional_network_commands(settings):
             '  ! uci -q get dhcp.'+name+' >/dev/null || return 1'])
     cmds=[]
     def put(k,v):cmds.append("uci -q set "+shlex.quote(k+"="+v))
-    if any(r["role"]=="wan" for r in rows) and settings.get("wanMode") in ("dhcp","static","pppoe"):
+    if any(r["role"]=="wan" and r["proto"]!="none" for r in rows) and settings.get("wanMode") in ("dhcp","static","pppoe"):
         lines.append('  [ "$(uci -q get network.wan.proto)" = '+shlex.quote(settings["wanMode"])+' ] || return 1')
         put("network.wan.metric","10")
+    if any(r["proto"] in ("dhcpv6","static6") for r in rows):
+        if settings.get("wanMode") in ("dhcpv6","static6"):
+            lines.append('  [ "$(uci -q get network.wan6)" = interface ] || return 1')
+            put("network.wan6.metric","10")
     for r in rows:
         name="rw"+r["role"]+r["port"][3:];base="network."+name
-        put(base,"interface");put(base+".device",r["port"]);put(base+".proto",r["proto"])
+        put(base,"interface");put(base+".device",r["port"]);put(base+".proto","static" if r["proto"]=="static6" else r["proto"])
         if r["proto"]=="static":
             put(base+".ipaddr",r["ip"]);put(base+".netmask",CONFIG["netmasks"][r["prefix"]])
         if r["role"]=="lan":
@@ -304,8 +340,17 @@ def additional_network_commands(settings):
                 put("dhcp."+name+".start",str(lo));put("dhcp."+name+".limit",str(min(150,hi-lo+1)));put("dhcp."+name+".leasetime","12h")
                 for opt in ("ra","dhcpv6","ndp"):put("dhcp."+name+"."+opt,"disabled")
         else:
-            put(base+".metric",r["metric"]);put(base+".ipv6","0")
+            if r["proto"]=="none":
+                put(base+".auto","0");continue
+            put(base+".metric",r["metric"])
+            if r["proto"] in ("dhcp","static","pppoe"):put(base+".ipv6","0")
             if r["proto"]=="static":put(base+".gateway",r["gateway"])
+            elif r["proto"]=="static6":
+                put(base+".ip6addr",r["ip"]+"/"+r["prefix"]);put(base+".ip6gw",r["gateway"])
+            elif r["proto"]=="dhcpv6":
+                put(base+".reqaddress","try");put(base+".reqprefix","no")
+            elif r["proto"]=="pppoe":
+                pair=credentials[r["port"]];put(base+".username",pair["username"]);put(base+".password",pair["password"])
             cmds.append('uci -q add_list "firewall.$wan_zone.network='+name+'"')
     lines.append("  if ! {")
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
@@ -613,5 +658,5 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
     if settings.get("additionalNetworks"):lines.extend(additional_network_commands(settings))
     if settings.get("hotspots"):lines.extend(hotspot_commands(settings))
     lines.append("exit 0")
-    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys")) else 0o755)
+    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys","extraWanCredentials")) else 0o755)
     return path
