@@ -18,3 +18,16 @@ class Hotspots(unittest.TestCase):
     def test_rejections(self):
         for changes in ({"wifiSsid":"Fixture hotspot"},{"hotspotKeys":json.dumps({"h2":"a"*64})},{"hotspots":json.dumps([{**ROW,"radio":"../bad"}])}):
             with self.assertRaises(ValueError):validate_settings({**RAW,**changes})
+
+    def test_open_and_sae(self):
+        s=validate_settings({"hotspots":json.dumps([{**ROW,"encryption":"none","enabled":"0","hidden":"1"}])})
+        validate_build_credentials(s)
+        with tempfile.TemporaryDirectory() as tmp:
+            text=overlay_customization(Path(tmp),s).read_text()
+            for frag in ("wireless.rustwrt_h1.encryption=none","wireless.rustwrt_h1.disabled=1","wireless.rustwrt_h1.hidden=1"):
+                self.assertIn(frag,text)
+            self.assertNotIn("wireless.rustwrt_h1.key=",text)
+        s=validate_settings({"hotspots":json.dumps([{**ROW,"encryption":"sae"}]),"hotspotKeys":json.dumps({"h1":"fixture-passphrase"})})
+        validate_build_credentials(s)
+        with self.assertRaises(ValueError):validate_feature_packages(s,{"wpad-mini"})
+        validate_feature_packages(s,{"wpad-basic-mbedtls"})

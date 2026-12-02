@@ -14,7 +14,7 @@ def validate_additional_networks(value, settings=None):
     try:rows=json.loads(value)
     except (ValueError,TypeError):raise ValueError("Invalid additional interfaces")
     if len(value)>2048 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
-    ports=set();metrics=set();ranges=[];ranges6=[];result=[]
+    ports=set();metrics={settings.get("wanMetric","10")} if settings.get("wanMode") not in (None,"none") else set();ranges=[];ranges6=[];result=[]
     def add_range6(ip,prefix):
         addr=ipv6_unicast(ip)
         if not re.fullmatch(r"[1-9][0-9]{0,2}",prefix) or int(prefix)>128:raise ValueError("Invalid IPv6 prefix")
@@ -33,20 +33,40 @@ def validate_additional_networks(value, settings=None):
     if settings.get("lanIp"):add_range(settings["lanIp"],settings.get("lanPrefix","24"),True)
     if settings.get("wanMode")=="static" and settings.get("wanIp"):add_range(settings["wanIp"],settings["wanPrefix"],False)
     for r in rows:
-        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
+        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
         ports.add(r["port"])
+        opts={}
+        if r.get("mtu"):
+            if not re.fullmatch(r"[1-9][0-9]{2,3}",r["mtu"]) or not 1280<=int(r["mtu"])<=9000:raise ValueError("MTU must be 1280-9000")
+            opts["mtu"]=r["mtu"]
+        if r.get("mac"):
+            if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}",r["mac"]) or int(r["mac"][:2],16)&1 or r["mac"]=="00:00:00:00:00:00":raise ValueError("Invalid MAC address")
+            opts["mac"]=r["mac"].lower()
+
         row={"role":r["role"],"port":r["port"],"proto":r.get("proto","")}
         if r["role"]=="lan":
             if r.get("proto")!="static" or r.get("dhcp") not in ("0","1") or r.get("gateway") or r.get("metric") or not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"]:raise ValueError("Additional LAN requires IP, prefix and DHCP setting")
-            add_range(r["ip"],r["prefix"],True)
+            net=add_range(r["ip"],r["prefix"],True)
+            if r.get("dns") or r.get("pd"):raise ValueError("Invalid LAN setting")
+            if r["dhcp"]=="1":
+                if r.get("dhcpStart") or r.get("dhcpLimit"):
+                    if not all(re.fullmatch(r"[1-9][0-9]{0,5}",r.get(k,"")) for k in ("dhcpStart","dhcpLimit")):raise ValueError("Invalid DHCP pool")
+                    first=int(net.network_address)+int(r["dhcpStart"]);last=first+int(r["dhcpLimit"])-1
+                    if last>=int(net.broadcast_address) or first<=int(ipaddress.IPv4Address(r["ip"]))<=last:raise ValueError("DHCP pool overlaps the router or exceeds the LAN subnet")
+                    opts.update(dhcpStart=r["dhcpStart"],dhcpLimit=r["dhcpLimit"])
+                if r.get("dhcpLease"):
+                    if not re.fullmatch(r"[1-9][0-9]{0,3}[mhd]",r["dhcpLease"]):raise ValueError("Invalid DHCP lease")
+                    opts["dhcpLease"]=r["dhcpLease"]
+            elif any(r.get(k) for k in ("dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP pool settings require an enabled DHCP server")
+
             row.update(ip=r["ip"],prefix=r["prefix"],dhcp=r["dhcp"])
         else:
-            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or r.get("dhcp"):raise ValueError("Invalid additional WAN protocol")
+            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or any(r.get(k) for k in ("dhcp","dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("Invalid additional WAN protocol")
             if r["proto"]=="none":
-                if any(r.get(k) for k in ("ip","prefix","gateway","metric")):raise ValueError("Disabled WAN cannot specify addressing")
+                if any(r.get(k) for k in ("ip","prefix","gateway","metric","dns","pd","mtu","mac")):raise ValueError("Disabled WAN cannot specify addressing")
                 result.append(row);continue
             if r["proto"] in ("dhcpv6","static6") and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for IPv6 WAN")
-            if not re.fullmatch(r"(?:[1-9][0-9]{2}|[1-9][0-9]{3})",r.get("metric","")):raise ValueError("WAN route metric must be 100-9999")
+            if not re.fullmatch(r"(?:0|[1-9][0-9]{0,3})",r.get("metric","")):raise ValueError("WAN route metric must be 0-9999")
             if r["metric"] in metrics:raise ValueError("WAN route metrics must be distinct")
             metrics.add(r["metric"]);row["metric"]=r["metric"]
             if r["proto"]=="static":
@@ -60,7 +80,17 @@ def validate_additional_networks(value, settings=None):
                 if addr==gateway or addr.is_link_local:raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
                 row.update(ip=str(addr),prefix=r["prefix"],gateway=str(gateway))
             elif any(r.get(k) for k in ("ip","prefix","gateway")):raise ValueError("Dynamic WAN cannot specify a static address")
-        result.append(row)
+            if r.get("dns"):
+                servers=r["dns"].split()
+                if not servers or len(servers)>4:raise ValueError("Maximum four DNS servers")
+                for ip in servers:
+                    if r["proto"] in ("dhcpv6","static6"):ipv6_unicast(ip)
+                    else:ipaddress.IPv4Address(ip)
+                opts["dns"]=" ".join(dict.fromkeys(servers))
+            if r.get("pd"):
+                if r["proto"]!="dhcpv6" or r["pd"] not in ("auto","no"):raise ValueError("Invalid Prefix Delegation")
+                opts["pd"]=r["pd"]
+        row.update(opts);result.append(row)
     return json.dumps(result,separators=(",",":")) if result else ""
 
 def validate_hotspots(value, settings=None):
@@ -73,17 +103,27 @@ def validate_hotspots(value, settings=None):
         ssids.add(settings["wifiSsid"])
         if settings.get("wifiLayout")=="split":ssids.update(settings["wifiSsid"]+"-"+band for band in ("2G","5G","6G"))
     for r in rows:
-        if not isinstance(r,dict) or set(r)!={"id","radio","ssid","isolate"} or any(not isinstance(v,str) for v in r.values()) or not re.fullmatch(r"h[1-4]",r["id"]) or r["id"] in ids or not re.fullmatch(r"radio[0-7]",r["radio"]) or r["isolate"] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
+        if not isinstance(r,dict) or not {"id","radio","ssid","isolate"}.issubset(r) or set(r)-{"id","radio","ssid","isolate","enabled","hidden","encryption"} or any(not isinstance(v,str) for v in r.values()) or not re.fullmatch(r"h[1-4]",r["id"]) or r["id"] in ids or not re.fullmatch(r"radio[0-7]",r["radio"]) or r["isolate"] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
         if not r["ssid"].strip() or any(ord(c)<32 or ord(c)==127 for c in r["ssid"]) or len(r["ssid"].encode("utf8"))>32 or r["ssid"] in ssids:raise ValueError("Hotspot SSID must be unique and 1-32 bytes")
-        ids.add(r["id"]);ssids.add(r["ssid"]);result.append({k:r[k] for k in ("id","radio","ssid","isolate")})
+        opts={}
+        for key in ("enabled","hidden"):
+            if key in r:
+                if r[key] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
+                opts[key]=r[key]
+        if "encryption" in r:
+            if r["encryption"] not in ("psk2","sae","sae-mixed","none"):raise ValueError("Invalid hotspot configuration")
+            opts["encryption"]=r["encryption"]
+        ids.add(r["id"]);ssids.add(r["ssid"]);result.append({**{k:r[k] for k in ("id","radio","ssid","isolate")},**opts})
     return json.dumps(result,separators=(",",":"),ensure_ascii=False) if result else ""
 
 def validate_hotspot_keys(value,settings):
     try:keys=json.loads(value)
     except (ValueError,TypeError):raise ValueError("Invalid hotspot keys")
-    ids=[r["id"] for r in json.loads(settings.get("hotspots","[]"))]
-    if not ids or not isinstance(keys,dict) or set(keys)!=set(ids) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in keys.values()):raise ValueError("Invalid hotspot keys")
+    rows=[r for r in json.loads(settings.get("hotspots","[]")) if r.get("encryption")!="none"]
+    ids=[r["id"] for r in rows]
+    if not ids or not isinstance(keys,dict) or set(keys)!=set(ids) or any(not isinstance(keys[r["id"]],str) or not re.fullmatch(r"[ -~]{8,63}" if r.get("encryption") in ("sae","sae-mixed") else r"[a-f0-9]{64}",keys[r["id"]]) for r in rows):raise ValueError("Invalid hotspot keys")
     return json.dumps({k:keys[k] for k in ids},separators=(",",":"))
+
 
 def validate_extra_wan_credentials(value,settings):
     try:data=json.loads(value)
@@ -237,7 +277,7 @@ def validate_target_settings(settings,source,target):
 
 def validate_build_credentials(settings):
     if any(r["proto"]=="pppoe" for r in json.loads(settings.get("additionalNetworks","[]"))) and not settings.get("extraWanCredentials"):raise ValueError("Enter PPPoE credentials for each WAN")
-    if settings.get("hotspots") and not settings.get("hotspotKeys"):raise ValueError("Enter a password for each hotspot")
+    if any(r.get("encryption")!="none" for r in json.loads(settings.get("hotspots","[]"))) and not settings.get("hotspotKeys"):raise ValueError("Enter a password for each hotspot")
     if (settings.get("wwanEnabled")=="1")!=bool(settings.get("wwanPsk")):raise ValueError("WWAN requires its WPA2 key")
     if settings.get("wanMode")=="pppoe" and not (settings.get("wanUsername") and settings.get("wanPassword")):raise ValueError("Enter PPPoE username and password")
     active=bool(settings.get("wifiEncryption"))
@@ -267,7 +307,7 @@ def validate_feature_packages(settings,selected):
     for key,names in CONFIG.get("packageBundles",{}).items():
         if settings.get(key)=="1" and not set(names)<=selected:raise ValueError("Required packages for "+CONFIG["fields"][key]["label"]+": "+", ".join(names))
     if settings.get("rootfsAutoExpand")=="1" and not {"parted","partx-utils","resize2fs"}<=selected:raise ValueError("RootFS expansion requires parted, partx-utils and resize2fs")
-    if settings.get("wifiEncryption") in ("sae","sae-mixed") and not any(re.fullmatch(r"(?:wpad|hostapd)(?:-basic|-mesh)?-(?:mbedtls|openssl|wolfssl)",p) for p in selected):raise ValueError("WPA3 requires a SAE-capable wpad or hostapd package")
+    if (settings.get("wifiEncryption") in ("sae","sae-mixed") or any(r.get("encryption") in ("sae","sae-mixed") for r in json.loads(settings.get("hotspots","[]")))) and not any(re.fullmatch(r"(?:wpad|hostapd)(?:-basic|-mesh)?-(?:mbedtls|openssl|wolfssl)",p) for p in selected):raise ValueError("WPA3 requires a SAE-capable wpad or hostapd package")
     for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(settings.get("wanMode"),()):
         if package not in selected:raise ValueError("WAN protocol requires "+package)
     mode=webserver_mode(selected) if any(is_luci(p) for p in selected) else ""
@@ -318,16 +358,14 @@ def additional_network_commands(settings):
             '  ! uci -q get dhcp.'+name+' >/dev/null || return 1'])
     cmds=[]
     def put(k,v):cmds.append("uci -q set "+shlex.quote(k+"="+v))
-    if any(r["role"]=="wan" and r["proto"]!="none" for r in rows) and settings.get("wanMode") in ("dhcp","static","pppoe"):
+    if "wanMetric" not in settings and any(r["role"]=="wan" and r["proto"]!="none" for r in rows) and settings.get("wanMode") in ("dhcp","static","pppoe"):
         lines.append('  [ "$(uci -q get network.wan.proto)" = '+shlex.quote(settings["wanMode"])+' ] || return 1')
         put("network.wan.metric","10")
-    if any(r["proto"] in ("dhcpv6","static6") for r in rows):
-        if settings.get("wanMode") in ("dhcpv6","static6"):
-            lines.append('  [ "$(uci -q get network.wan6)" = interface ] || return 1')
-            put("network.wan6.metric","10")
     for r in rows:
         name="rw"+r["role"]+r["port"][3:];base="network."+name
         put(base,"interface");put(base+".device",r["port"]);put(base+".proto","static" if r["proto"]=="static6" else r["proto"])
+        if r.get("mtu"):put(base+".mtu",r["mtu"])
+        if r.get("mac"):put(base+".macaddr",r["mac"])
         if r["proto"]=="static":
             put(base+".ipaddr",r["ip"]);put(base+".netmask",CONFIG["netmasks"][r["prefix"]])
         if r["role"]=="lan":
@@ -337,7 +375,7 @@ def additional_network_commands(settings):
                 host=int(ipaddress.IPv4Address(r["ip"]))-int(net.network_address)
                 lo,hi=max([(1,host-1),(host+1,net.num_addresses-2)],key=lambda p:p[1]-p[0])
                 put("dhcp."+name,"dhcp");put("dhcp."+name+".interface",name)
-                put("dhcp."+name+".start",str(lo));put("dhcp."+name+".limit",str(min(150,hi-lo+1)));put("dhcp."+name+".leasetime","12h")
+                put("dhcp."+name+".start",r.get("dhcpStart",str(lo)));put("dhcp."+name+".limit",r.get("dhcpLimit",str(min(150,hi-lo+1))));put("dhcp."+name+".leasetime",r.get("dhcpLease","12h"))
                 for opt in ("ra","dhcpv6","ndp"):put("dhcp."+name+"."+opt,"disabled")
         else:
             if r["proto"]=="none":
@@ -348,9 +386,12 @@ def additional_network_commands(settings):
             elif r["proto"]=="static6":
                 put(base+".ip6addr",r["ip"]+"/"+r["prefix"]);put(base+".ip6gw",r["gateway"])
             elif r["proto"]=="dhcpv6":
-                put(base+".reqaddress","try");put(base+".reqprefix","no")
+                put(base+".reqaddress","try");put(base+".reqprefix",r.get("pd","no"))
             elif r["proto"]=="pppoe":
                 pair=credentials[r["port"]];put(base+".username",pair["username"]);put(base+".password",pair["password"])
+            if r.get("dns"):
+                put(base+".peerdns","0")
+                for ip in r["dns"].split():cmds.append("uci -q add_list "+shlex.quote(base+".dns="+ip))
             cmds.append('uci -q add_list "firewall.$wan_zone.network='+name+'"')
     lines.append("  if ! {")
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
@@ -360,7 +401,7 @@ def additional_network_commands(settings):
     return lines
 
 def hotspot_commands(settings):
-    rows=json.loads(settings["hotspots"]);keys=json.loads(settings["hotspotKeys"])
+    rows=json.loads(settings["hotspots"]);keys=json.loads(settings.get("hotspotKeys","{}"))
     lines=[". /lib/functions.sh","rustwrt_hotspots() {",
            '  [ -f /etc/config/wireless ] && uci -q get network.lan >/dev/null || return 1',
            '  [ -x /usr/sbin/hostapd ] || return 1',
@@ -388,8 +429,10 @@ def hotspot_commands(settings):
                       '  ! uci -q get wireless.'+name+' >/dev/null || return 1',
                       '  blocked=0; config_foreach rustwrt_check_hotspot_iface wifi-iface',
                       '  [ "$blocked" = 0 ] || return 1'])
-        for k,v in [(name,"wifi-iface"),(name+".device",radio),(name+".mode","ap"),(name+".network","lan"),(name+".ssid",r["ssid"]),(name+".encryption","psk2"),(name+".key",keys[r["id"]]),(name+".isolate",r["isolate"]),(name+".disabled","0"),(radio+".disabled","0")]:
-            cmds.append("uci -q set "+shlex.quote("wireless."+k+"="+v))
+        options=[(name,"wifi-iface"),(name+".device",radio),(name+".mode","ap"),(name+".network","lan"),(name+".ssid",r["ssid"]),(name+".encryption",r.get("encryption","psk2")),(name+".isolate",r["isolate"]),(name+".hidden",r.get("hidden","0")),(name+".disabled","1" if r.get("enabled")=="0" else "0")]
+        if r.get("encryption")!="none":options.append((name+".key",keys[r["id"]]))
+        if r.get("enabled")!="0":options.append((radio+".disabled","0"))
+        for k,v in options:cmds.append("uci -q set "+shlex.quote("wireless."+k+"="+v))
     lines.append("  if ! {")
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
     lines.extend(["  }; then","    uci -q revert wireless || true; return 1","  fi",
@@ -461,7 +504,7 @@ def overlay_customization(overlay,settings):
         if settings.get("lanDns"):
             commands+=["uci -q delete network.lan.dns || true"]+["uci -q add_list "+shlex.quote("network.lan.dns="+x) for x in settings["lanDns"].split()]
         block('[ "$(uci -q get network.lan.proto || true)" = static ]',commands,"network")
-    wan=opts("network.wan",{"wanMtu":"mtu","wanMac":"macaddr"})
+    wan=opts("network.wan",{"wanMtu":"mtu","wanMac":"macaddr","wanMetric":"metric"})
     mode=settings.get("wanMode")
     if mode:
         wan.append(set_value("network.wan.proto", "none" if mode in ("dhcpv6","static6","none") else mode))
@@ -494,6 +537,8 @@ def overlay_customization(overlay,settings):
     if "lanIPv6" in settings:
         val="server" if settings["lanIPv6"]=="1" else "disabled"
         block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',[set_value("dhcp.lan.ra",val),set_value("dhcp.lan.dhcpv6",val)]+([set_value("dhcp.lan.ndp","disabled")] if val=="disabled" else []),"dhcp")
+    if settings.get("wanMetric") and mode!="none":
+        block('case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static) true;; *) false;; esac',[set_value("network.wan6.metric",settings["wanMetric"])],"network")
     if not mode or mode in ("dhcp","static"):block('[ "$(uci -q get network.wan6.proto || true)" = dhcpv6 ]',opts("network.wan6",{"wanPrefixDelegation":"reqprefix"}),"network")
     if settings.get("ipv6Routing")=="off":
         existing("network.wan6",[set_value("network.wan6.proto","none"),set_value("network.wan6.auto","0")],"network")

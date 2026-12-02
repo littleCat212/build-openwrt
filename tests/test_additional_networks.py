@@ -40,3 +40,13 @@ class AdditionalNetworks(unittest.TestCase):
             self.assertNotIn("firewall.$wan_zone.network=rwwan6",script)
             self.assertEqual(path.stat().st_mode&0o777,0o700)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+
+    def test_full_interface_options(self):
+        raw={**settings([{**LAN,"mtu":"1500","dhcpStart":"100","dhcpLimit":"50","dhcpLease":"6h"},{**WAN,"metric":"5","dns":"9.9.9.9","mtu":"1492","mac":"02:00:00:00:00:01"}]),"wanMode":"dhcp","wanMetric":"20"}
+        s=validate_settings(raw)
+        with self.assertRaises(ValueError):validate_settings({**raw,"wanMetric":"5"})
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),s);text=path.read_text()
+            for frag in ("network.wan.metric=20","network.wan6.metric=20","network.rwwan3.metric=5","network.rwwan3.mtu=1492","network.rwwan3.dns=9.9.9.9","network.rwwan3.macaddr=02:00:00:00:00:01","dhcp.rwlan2.start=100","dhcp.rwlan2.limit=50","dhcp.rwlan2.leasetime=6h"):
+                self.assertIn(frag,text)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
