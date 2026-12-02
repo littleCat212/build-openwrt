@@ -35,4 +35,16 @@ class SafeLogTests(unittest.TestCase):
   events=[e[1:] for e in s.events]
   for e in [["resolved_pkg","busybox","1.37.0-r3"],["pkg_fetch","busybox"],["install","busybox","1.37.0-r3",0,0],["pkg_missing","busybox"],["install","busybox","1.37.0-r3",1,42],["rootfs_finalize"],["image_assemble"]]:self.assertIn(e,events)
   self.assertNotIn("private.example",json.dumps(s.snapshot()))
+ def test_cli_never_emits_credential_masks_outside_github_actions(self):
+  import os
+  import subprocess
+
+  credential="fixture-credential-not-for-logs"
+  settings={"wifiEnabled":"1","wifiEncryption":"sae","wifiSsid":"Fixture","wifiPassphrase":credential}
+  root=pathlib.Path(__file__).resolve().parents[1]
+  env={**os.environ,"GITHUB_ACTIONS":"false","FW_SOURCE":"invalid-audit-fixture","FW_SETTINGS":json.dumps(settings)}
+  result=subprocess.run([sys.executable,"tools/custom_image.py","--dry-run","--output","unused"],cwd=root,env=env,capture_output=True,text=True,timeout=20)
+  self.assertNotEqual(result.returncode,0)
+  self.assertIn("Invalid build target",result.stderr)
+  self.assertNotIn(credential,result.stdout+result.stderr)
 if __name__=="__main__":unittest.main()

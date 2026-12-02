@@ -108,12 +108,15 @@ def main():
     if raw_settings is None and os.environ.get("GITHUB_EVENT_PATH"):
         raw_settings=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf8")).get("inputs",{}).get("settings","")
     settings=validate_build_credentials(validate_settings(raw_settings or ""))
-    for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys","extraWanCredentials"):
-        if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
-    for key in json.loads(settings.get("hotspotKeys","{}")).values():print("::add-mask::"+key,flush=True)
-    for pair in json.loads(settings.get("extraWanCredentials","{}")).values():
-        for value in pair.values():print("::add-mask::"+value,flush=True)
-    image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target)
+    # Workflow commands are consumed by GitHub Actions but would print credentials
+    # verbatim in local builds or external build-system logs.
+    if os.environ.get("GITHUB_ACTIONS")=="true":
+        for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys","extraWanCredentials"):
+            if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
+        for key in json.loads(settings.get("hotspotKeys","{}")).values():print("::add-mask::"+key,flush=True)
+        for pair in json.loads(settings.get("extraWanCredentials","{}")).values():
+            for value in pair.values():print("::add-mask::"+value,flush=True)
+    image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target,version,profile)
     if image_types and not uses_ext4(image_types):
         settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     thirdparty=os.environ.get("FW_THIRDPARTY","")

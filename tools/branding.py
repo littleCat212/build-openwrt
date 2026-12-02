@@ -2,7 +2,7 @@
 import hashlib,json,re,shutil,shlex
 from pathlib import Path
 
-IMAGE=re.compile(r"\.(?:bin|img|img\.gz|itb|iso|tar\.gz|vmdk|vdi|qcow2|vhdx|trx|ubi|ubifs)$")
+IMAGE=re.compile(r"\.(?:bin|img|img\.gz|itb|iso|tar\.gz|vmdk|vdi|qcow2|vhdx|trx|ubi|ubifs|fip)$")
 def sha(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 

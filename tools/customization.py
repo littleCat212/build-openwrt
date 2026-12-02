@@ -1,6 +1,7 @@
 """Validate structured firmware settings and emit a narrowly scoped first-boot UCI script."""
 import ipaddress,json,re,shlex,secrets
 from pathlib import Path
+from contract_limits import MAX_SETTINGS_BYTES,MAX_BUILD_REQUEST_BYTES,MAX_QUEUE_PAYLOAD_BYTES,utf8_bytes
 CONFIG=json.loads((Path(__file__).resolve().parents[1]/"public/customization.json").read_text(encoding="utf8"))
 FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys","extraWanCredentials"}
 def ipv6_unicast(value):
@@ -33,7 +34,7 @@ def validate_additional_networks(value, settings=None):
     if settings.get("lanIp"):add_range(settings["lanIp"],settings.get("lanPrefix","24"),True)
     if settings.get("wanMode")=="static" and settings.get("wanIp"):add_range(settings["wanIp"],settings["wanPrefix"],False)
     for r in rows:
-        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
+        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
         ports.add(r["port"])
         opts={}
         if r.get("mtu"):
@@ -47,8 +48,17 @@ def validate_additional_networks(value, settings=None):
         if r["role"]=="lan":
             if r.get("proto")!="static" or r.get("dhcp") not in ("0","1") or r.get("gateway") or r.get("metric") or not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"]:raise ValueError("Additional LAN requires IP, prefix and DHCP setting")
             net=add_range(r["ip"],r["prefix"],True)
-            if r.get("dns") or r.get("pd"):raise ValueError("Invalid LAN setting")
+            if r.get("pd") or r.get("defaultRoute"):raise ValueError("Invalid LAN setting")
+            if r.get("ra"):
+                if r["ra"] not in ("0","1"):raise ValueError("Invalid LAN IPv6 setting")
+                if r["ra"]=="1" and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for LAN RA")
+                opts["ra"]=r["ra"]
             if r["dhcp"]=="1":
+                if r.get("dns"):
+                    servers=r["dns"].split()
+                    if not servers or len(servers)>4:raise ValueError("Maximum four DNS servers")
+                    for ip in servers:ipaddress.IPv4Address(ip)
+                    opts["dns"]=" ".join(dict.fromkeys(servers))
                 if r.get("dhcpStart") or r.get("dhcpLimit"):
                     if not all(re.fullmatch(r"[1-9][0-9]{0,5}",r.get(k,"")) for k in ("dhcpStart","dhcpLimit")):raise ValueError("Invalid DHCP pool")
                     first=int(net.network_address)+int(r["dhcpStart"]);last=first+int(r["dhcpLimit"])-1
@@ -57,18 +67,21 @@ def validate_additional_networks(value, settings=None):
                 if r.get("dhcpLease"):
                     if not re.fullmatch(r"[1-9][0-9]{0,3}[mhd]",r["dhcpLease"]):raise ValueError("Invalid DHCP lease")
                     opts["dhcpLease"]=r["dhcpLease"]
-            elif any(r.get(k) for k in ("dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP pool settings require an enabled DHCP server")
+            elif any(r.get(k) for k in ("dns","dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("DHCP settings require an enabled DHCP server")
 
             row.update(ip=r["ip"],prefix=r["prefix"],dhcp=r["dhcp"])
         else:
-            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or any(r.get(k) for k in ("dhcp","dhcpStart","dhcpLimit","dhcpLease")):raise ValueError("Invalid additional WAN protocol")
+            if r.get("proto") not in ("dhcp","static","pppoe","dhcpv6","static6","none") or any(r.get(k) for k in ("dhcp","dhcpStart","dhcpLimit","dhcpLease","ra")):raise ValueError("Invalid additional WAN protocol")
             if r["proto"]=="none":
-                if any(r.get(k) for k in ("ip","prefix","gateway","metric","dns","pd","mtu","mac")):raise ValueError("Disabled WAN cannot specify addressing")
+                if any(r.get(k) for k in ("ip","prefix","gateway","metric","dns","pd","mtu","mac","defaultRoute")):raise ValueError("Disabled WAN cannot specify addressing")
                 result.append(row);continue
             if r["proto"] in ("dhcpv6","static6") and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for IPv6 WAN")
             if not re.fullmatch(r"(?:0|[1-9][0-9]{0,3})",r.get("metric","")):raise ValueError("WAN route metric must be 0-9999")
             if r["metric"] in metrics:raise ValueError("WAN route metrics must be distinct")
             metrics.add(r["metric"]);row["metric"]=r["metric"]
+            if r.get("defaultRoute"):
+                if r["defaultRoute"] not in ("0","1"):raise ValueError("Invalid default route setting")
+                opts["defaultRoute"]=r["defaultRoute"]
             if r["proto"]=="static":
                 if not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"] or not r.get("gateway"):raise ValueError("Static WAN requires IP, prefix and gateway")
                 net=add_range(r["ip"],r["prefix"],False);g=ipaddress.IPv4Address(r["gateway"])
@@ -137,10 +150,11 @@ def validate_extra_wan_credentials(value,settings):
 def validate_settings(raw):
     if raw is None or raw=="":return {}
     if isinstance(raw,str):
-        if len(raw)>4096:raise ValueError("Customization too large")
+        if utf8_bytes(raw)>MAX_SETTINGS_BYTES:raise ValueError("Customization too large")
         try:raw=json.loads(raw)
         except json.JSONDecodeError as e:raise ValueError("Invalid customization JSON") from e
     if not isinstance(raw,dict) or any(k not in FIELDS or not isinstance(v,str) for k,v in raw.items()):raise ValueError("Invalid customization field")
+    if utf8_bytes(json.dumps(raw,ensure_ascii=False,separators=(",",":")))>MAX_SETTINGS_BYTES:raise ValueError("Customization too large")
     out={}
     if lang:=raw.get("language"):
         if lang!="auto" and lang not in CONFIG["languages"]:raise ValueError("Invalid LuCI language")
@@ -295,11 +309,16 @@ def validate_build_credentials(settings):
 
 def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
+    if settings.get("wifiEnabled")=="1" and not any(re.fullmatch(r"(?:hostapd|wpad)(?:-mini|-basic|-mesh)?(?:-(?:mbedtls|openssl|wolfssl))?",p) for p in selected):raise ValueError("Enabled Wi-Fi requires a compatible hostapd or wpad package")
+    if settings.get("dhcpEnabled")=="1" and not any(re.match(r"^dnsmasq(?:-|$)",p) for p in selected):raise ValueError("Enabled LAN DHCP requires dnsmasq")
+    if settings.get("lanIPv6")=="1" and not {"odhcpd","odhcpd-ipv6only"}.intersection(selected):raise ValueError("Enabled LAN IPv6 requires odhcpd")
+    if (settings.get("sshPort") or settings.get("sshKey")) and "dropbear" not in selected:raise ValueError("SSH settings require dropbear")
     if settings.get("hotspots") and not any(re.fullmatch(r"(?:hostapd|wpad)(?:-mini|-basic|-mesh)?(?:-(?:mbedtls|openssl|wolfssl))?",p) for p in selected):raise ValueError("Hotspots require a compatible hostapd or wpad package")
     if settings.get("additionalNetworks"):
         for r in json.loads(settings["additionalNetworks"]):
             for package in {"pppoe":("ppp","ppp-mod-pppoe"),"dhcpv6":("odhcp6c",)}.get(r["proto"],()):
                 if package not in selected:raise ValueError("WAN protocol requires "+package)
+        if any(r["role"]=="lan" and r.get("ra")=="1" for r in json.loads(settings["additionalNetworks"])) and not {"odhcpd","odhcpd-ipv6only"}.intersection(selected):raise ValueError("Additional LAN IPv6 requires odhcpd")
         if not {"firewall4","firewall"}.intersection(selected):raise ValueError("Additional interfaces require a firewall package")
         if any(r["role"]=="lan" and r["dhcp"]=="1" for r in json.loads(settings["additionalNetworks"])) and not any(re.match(r"^dnsmasq(?:-|$)",p) for p in selected):raise ValueError("Additional LAN DHCP requires dnsmasq")
     if settings.get("wwanEnabled")=="1" and not set(CONFIG["wwanProviders"]).intersection(selected):raise ValueError("WWAN requires a WPA supplicant package")
@@ -348,6 +367,7 @@ def additional_network_commands(settings):
            '  [ -f /etc/config/network ] && [ -f /etc/config/firewall ] && [ -f /etc/config/dhcp ] || return 1',
            '  [ -z "$(uci -q changes network)" ] && [ -z "$(uci -q changes firewall)" ] && [ -z "$(uci -q changes dhcp)" ] || return 1',
            '  local existing; existing=$(uci -q show network) || return 1']
+    if any(r.get("ra")=="1" for r in rows):lines.append("  [ -x /usr/sbin/odhcpd ] || return 1")
     # Check every candidate before making any changes. A single invalid port aborts the whole set.
     for r in rows:
         port=r["port"];name="rw"+r["role"]+port[3:]
@@ -376,15 +396,25 @@ def additional_network_commands(settings):
                 lo,hi=max([(1,host-1),(host+1,net.num_addresses-2)],key=lambda p:p[1]-p[0])
                 put("dhcp."+name,"dhcp");put("dhcp."+name+".interface",name)
                 put("dhcp."+name+".start",r.get("dhcpStart",str(lo)));put("dhcp."+name+".limit",r.get("dhcpLimit",str(min(150,hi-lo+1))));put("dhcp."+name+".leasetime",r.get("dhcpLease","12h"))
+                if r.get("dns"):cmds.append("uci -q add_list "+shlex.quote("dhcp."+name+".dhcp_option=6,"+",".join(r["dns"].split())))
+            if r.get("ra")=="1":
+                put(base+".ip6assign","64")
+                if r["dhcp"]=="0":
+                    put("dhcp."+name,"dhcp");put("dhcp."+name+".interface",name);put("dhcp."+name+".ignore","1");put("dhcp."+name+".dhcpv4","disabled")
+                for opt in ("ra","dhcpv6"):put("dhcp."+name+"."+opt,"server")
+                put("dhcp."+name+".ndp","disabled")
+            elif r["dhcp"]=="1":
                 for opt in ("ra","dhcpv6","ndp"):put("dhcp."+name+"."+opt,"disabled")
         else:
             if r["proto"]=="none":
                 put(base+".auto","0");continue
             put(base+".metric",r["metric"])
+            if r.get("defaultRoute"):put(base+".defaultroute",r["defaultRoute"])
             if r["proto"] in ("dhcp","static","pppoe"):put(base+".ipv6","0")
-            if r["proto"]=="static":put(base+".gateway",r["gateway"])
+            if r["proto"]=="static" and r.get("defaultRoute")!="0":put(base+".gateway",r["gateway"])
             elif r["proto"]=="static6":
-                put(base+".ip6addr",r["ip"]+"/"+r["prefix"]);put(base+".ip6gw",r["gateway"])
+                put(base+".ip6addr",r["ip"]+"/"+r["prefix"])
+                if r.get("defaultRoute")!="0":put(base+".ip6gw",r["gateway"])
             elif r["proto"]=="dhcpv6":
                 put(base+".reqaddress","try");put(base+".reqprefix",r.get("pd","no"))
             elif r["proto"]=="pppoe":
@@ -397,7 +427,7 @@ def additional_network_commands(settings):
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
     lines.extend(["  }; then","    uci -q revert network || true; uci -q revert firewall || true; uci -q revert dhcp || true; return 1","  fi",
                   "  uci commit firewall && uci commit dhcp && uci commit network",
-                  "}","rustwrt_extra_networks || logger -t rustwrt 'Additional interfaces skipped: unavailable port, existing configuration or unsupported firewall'"])
+                  "}","rustwrt_extra_networks || rustwrt_log 'Additional interfaces skipped: unavailable port, existing configuration or unsupported firewall'"])
     return lines
 
 def hotspot_commands(settings):
@@ -431,12 +461,13 @@ def hotspot_commands(settings):
                       '  [ "$blocked" = 0 ] || return 1'])
         options=[(name,"wifi-iface"),(name+".device",radio),(name+".mode","ap"),(name+".network","lan"),(name+".ssid",r["ssid"]),(name+".encryption",r.get("encryption","psk2")),(name+".isolate",r["isolate"]),(name+".hidden",r.get("hidden","0")),(name+".disabled","1" if r.get("enabled")=="0" else "0")]
         if r.get("encryption")!="none":options.append((name+".key",keys[r["id"]]))
+        if r.get("encryption") in ("sae","sae-mixed"):options.append((name+".ieee80211w","2" if r["encryption"]=="sae" else "1"))
         if r.get("enabled")!="0":options.append((radio+".disabled","0"))
         for k,v in options:cmds.append("uci -q set "+shlex.quote("wireless."+k+"="+v))
     lines.append("  if ! {")
     lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
     lines.extend(["  }; then","    uci -q revert wireless || true; return 1","  fi",
-                  "  uci commit wireless","}","rustwrt_hotspots || logger -t rustwrt 'Hotspots skipped: missing or incompatible radio, AP provider or existing configuration'"])
+                  "  uci commit wireless","}","rustwrt_hotspots || rustwrt_log 'Hotspots skipped: missing or incompatible radio, AP provider or existing configuration'"])
     return lines
 
 def overlay_customization(overlay,settings):
@@ -461,7 +492,18 @@ def overlay_customization(overlay,settings):
         link.parent.mkdir(parents=True,exist_ok=True)
         if not link.is_symlink():link.symlink_to("../init.d/rustwrt-rootfs-expand")
     if not settings:return None
-    lines=["#!/bin/sh","# RustWRT structured first-boot settings. No arbitrary user script.","set -e"]
+    lines=["#!/bin/sh","# RustWRT structured first-boot settings. No arbitrary user script.","set -e",
+           'rustwrt_log() {',
+           '  if [ ! -S /dev/log ] && [ -w /dev/kmsg ]; then',
+           "    printf '<4>rustwrt: %s\\n' \"$1\" > /dev/kmsg || logger -s -t rustwrt \"$1\" || true",
+           '  else',
+           '    logger -t rustwrt "$1" || true',
+           '  fi',
+           '}',
+           'rustwrt_report_failure() {',
+           '  if [ "$1" -ne 0 ]; then rustwrt_log "First-boot settings failed (exit $1)"; fi',
+           '}',
+           "trap 'rustwrt_report_failure \"$?\"' EXIT"]
     def set_value(key,value):return "uci -q set "+shlex.quote(key+"="+value)
     if settings.get("hostname") or settings.get("timezone"):
         lines.append("if uci -q get 'system.@system[0]' >/dev/null; then")
@@ -483,10 +525,13 @@ def overlay_customization(overlay,settings):
         elif last>=249 and not 100<=host<=249:start,limit=100,150
         else:
             lo,hi=max([(1,host-1),(host+1,last)],key=lambda r:r[1]-r[0]);start,limit=lo,min(150,hi-lo+1)
-        lines.extend(['if [ "$(uci -q get network.lan.proto || true)" = static ]; then',"  "+set_value("network.lan.ipaddr",address),"  "+set_value("network.lan.netmask",CONFIG["netmasks"][settings["lanPrefix"]]),"  uci commit network",'  if [ "$(uci -q get dhcp.lan.interface || true)" = lan ] && { [ "$(uci -q get dhcp.lan.ignore || true)" != 1 ] || [ '+shlex.quote(settings.get('dhcpEnabled',''))+' = 1 ]; }; then',"    "+set_value("dhcp.lan.start",str(start)),"    "+set_value("dhcp.lan.limit",str(limit)),"    uci commit dhcp","  fi","else","  logger -t rustwrt 'LAN customization skipped: no existing static LAN interface'","fi"])
-    def block(condition,commands,config):
+        lines.extend(['if [ "$(uci -q get network.lan.proto || true)" = static ]; then',"  "+set_value("network.lan.ipaddr",address),"  "+set_value("network.lan.netmask",CONFIG["netmasks"][settings["lanPrefix"]]),"  uci commit network",'  if [ "$(uci -q get dhcp.lan.interface || true)" = lan ] && { [ "$(uci -q get dhcp.lan.ignore || true)" != 1 ] || [ '+shlex.quote(settings.get('dhcpEnabled',''))+' = 1 ]; }; then',"    "+set_value("dhcp.lan.start",str(start)),"    "+set_value("dhcp.lan.limit",str(limit)),"    uci commit dhcp","  fi","else","  rustwrt_log 'LAN customization skipped: no existing static LAN interface'","fi"])
+    def block(condition,commands,config,skip_message=None):
         if not commands:return
-        lines.extend(["if "+condition+"; then",*("  "+cmd for cmd in commands),"  uci commit "+config,"fi"])
+        lines.extend(["if "+condition+"; then",*("  "+cmd for cmd in commands),"  uci commit "+config])
+        if skip_message:
+            lines.extend(["else","  rustwrt_log "+shlex.quote(skip_message)+" || true"])
+        lines.append("fi")
     def existing(section,commands,config):block("uci -q get "+shlex.quote(section)+" >/dev/null",commands,config)
     def opts(section,mapping):return [set_value(section+"."+option,settings[key]) for key,option in mapping.items() if key in settings]
     existing("system.@system[0]",opts("system.@system[0]",{"logSize":"log_size"}),"system")
@@ -497,7 +542,7 @@ def overlay_customization(overlay,settings):
     if theme:=settings.get("theme"):
         # Read package-provided theme mapping instead of guessing media path.
         title=theme.removeprefix("luci-theme-")
-        lines.extend(["if uci -q get luci.main >/dev/null; then", "  theme_path=$(uci -q show luci.themes | sed -n " + shlex.quote("s/^luci\\.themes\\.[^=]*='\\(\\/luci-static\\/"+title+"\\)'$/\\1/p") + " | head -n 1)","  if [ -n \"$theme_path\" ] && [ -d \"/www$theme_path\" ]; then",'    uci -q set "luci.main.mediaurlbase=$theme_path"',"    uci commit luci","  else","    logger -t rustwrt 'Requested LuCI theme mapping unavailable; retaining upstream theme'","  fi","fi"])
+        lines.extend(["if uci -q get luci.main >/dev/null; then", "  theme_path=$(uci -q show luci.themes | sed -n " + shlex.quote("s/^luci\\.themes\\.[^=]*='\\(\\/luci-static\\/"+title+"\\)'$/\\1/p") + " | head -n 1)","  if [ -n \"$theme_path\" ] && [ -d \"/www$theme_path\" ]; then",'    uci -q set "luci.main.mediaurlbase=$theme_path"',"    uci commit luci","  else","    rustwrt_log 'Requested LuCI theme mapping unavailable; retaining upstream theme'","  fi","fi"])
     existing("network.lan",opts("network.lan",{"lanMtu":"mtu"}),"network")
     if settings.get("lanGateway"):
         commands=[set_value("network.lan.gateway",settings["lanGateway"])]
@@ -524,14 +569,21 @@ def overlay_customization(overlay,settings):
         if mode=="none":wan6.append(set_value("network.wan6.auto","0"))
         elif mode=="static6":wan6.extend([set_value("network.wan6.ip6addr",settings["wanIPv6"]+"/"+settings["wanIPv6Prefix"]),set_value("network.wan6.ip6gw",settings["wanIPv6Gateway"])])
         else:wan6.append(set_value("network.wan6.reqprefix",settings.get("wanPrefixDelegation","auto")))
-        if mode in ("dhcpv6","static6") and settings.get("wanDns6"):
+        if mode!="none" and settings.get("ipv6Routing")!="off" and settings.get("wanDns6"):
             wan6.extend([set_value("network.wan6.peerdns","0"),*["uci -q add_list "+shlex.quote("network.wan6.dns="+x) for x in settings["wanDns6"].split()]])
         wan.extend(['if case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static|none) true;; *) false;; esac; then',*('  '+cmd for cmd in wan6),'fi'])
     condition='case "$(uci -q get network.wan.proto || true)" in dhcp|static|pppoe|none) true;; *) false;; esac'
     if mode in ("dhcpv6","static6"):condition+=' && { case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static|none) true;; *) false;; esac; }'
-    if wan:block(condition,wan,"network")
+    if wan:
+        skip_message="WAN settings skipped: compatible upstream interface missing" if mode and mode!="none" else None
+        block(condition,wan,"network",skip_message)
     dhcp=opts("dhcp.lan",{"dhcpLease":"leasetime"})
-    if "dhcpEnabled" in settings:dhcp.append(set_value("dhcp.lan.ignore","0" if settings["dhcpEnabled"]=="1" else "1"))
+    if "dhcpEnabled" in settings:
+        enabled=settings["dhcpEnabled"]=="1"
+        dhcp.append(set_value("dhcp.lan.ignore","0" if enabled else "1"))
+        if not enabled:
+            # dnsmasq uses ignore; odhcpd uses its own DHCPv4 mode, independently of RA.
+            dhcp.append(set_value("dhcp.lan.dhcpv4","disabled"))
     if dhcp:block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ]',dhcp,"dhcp")
     existing("dhcp.@dnsmasq[0]",opts("dhcp.@dnsmasq[0]",{"dnsRebind":"rebind_protection","dnsDnssec":"dnssec"}),"dhcp")
     if "lanIPv6" in settings:
@@ -539,7 +591,10 @@ def overlay_customization(overlay,settings):
         block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',[set_value("dhcp.lan.ra",val),set_value("dhcp.lan.dhcpv6",val)]+([set_value("dhcp.lan.ndp","disabled")] if val=="disabled" else []),"dhcp")
     if settings.get("wanMetric") and mode!="none":
         block('case "$(uci -q get network.wan6.proto || true)" in dhcpv6|static) true;; *) false;; esac',[set_value("network.wan6.metric",settings["wanMetric"])],"network")
-    if not mode or mode in ("dhcp","static"):block('[ "$(uci -q get network.wan6.proto || true)" = dhcpv6 ]',opts("network.wan6",{"wanPrefixDelegation":"reqprefix"}),"network")
+    if not mode or mode in ("dhcp","static"):
+        dns6=opts("network.wan6",{"wanPrefixDelegation":"reqprefix"})
+        if settings.get("wanDns6") and settings.get("ipv6Routing")!="off":dns6+=["uci -q delete network.wan6.dns || true",set_value("network.wan6.peerdns","0")]+["uci -q add_list "+shlex.quote("network.wan6.dns="+x) for x in settings["wanDns6"].split()]
+        block('[ "$(uci -q get network.wan6.proto || true)" = dhcpv6 ]',dns6,"network")
     if settings.get("ipv6Routing")=="off":
         existing("network.wan6",[set_value("network.wan6.proto","none"),set_value("network.wan6.auto","0")],"network")
         existing("network.wan",[set_value("network.wan.ipv6","0")],"network")
@@ -574,7 +629,7 @@ def overlay_customization(overlay,settings):
         lines.extend(['  if ! { uci -q del_list "network.$section.ports=$port" && uci -q add_list "network.$section.ports=$wan" && uci -q set "network.wan.device=$port" && { [ "$wan6" != "$wan" ] || uci -q set "network.wan6.device=$port"; } && uci commit network; }; then',
             '    uci -q revert network || true; return 1',
             '  fi','  return 0','}',
-            'rustwrt_swap_ports || logger -t rustwrt "Port assignment skipped: unsupported or missing physical Ethernet layout"'])
+            'rustwrt_swap_ports || rustwrt_log "Port assignment skipped: unsupported or missing physical Ethernet layout"'])
     if any(settings.get(k) for k in ("wifiCountry","wifiSsid","wifiEnabled","wifiEncryption","wifiHidden","wifiIsolate","wifiChannel2g","wifiChannel5g")):
         lines.extend(["if [ -f /etc/config/wireless ]; then", "  . /lib/functions.sh", "  config_load wireless"])
         if country:=settings.get("wifiCountry"):
@@ -590,6 +645,7 @@ def overlay_customization(overlay,settings):
             if settings.get("wifiEnabled")=="0" and encryption!="sae":
                 ssid6=settings.get("wifiSsid", "RustWRT")+("-6G" if settings.get("wifiLayout")=="split" else "")
                 lines.extend(['    if [ "$band" = 6g ]; then','      uci -q set "wireless.$1.ssid="'+shlex.quote(ssid6),'      uci -q set "wireless.$1.encryption=sae"','      uci -q set "wireless.$1.ieee80211w=2"','      uci -q set "wireless.$1.key='+secrets.token_urlsafe(24)+'"','      return 0','    fi'])
+            if settings.get("wifiEnabled")=="1" and encryption!="sae":lines.append('    if [ "$band" = 6g ]; then uci -q set "wireless.$1.disabled=1"; rustwrt_log "6 GHz LAN AP disabled: selected security is incompatible"; return 0; fi')
             lines.append('    case "$band" in '+allowed+') ;; *) return 0;; esac')
         if ssid:=settings.get("wifiSsid"):
             if settings.get("wifiLayout")=="split":
@@ -608,7 +664,7 @@ def overlay_customization(overlay,settings):
             lines.extend(['    uci -q set "wireless.$1.encryption=none"','    uci -q delete "wireless.$1.key" || true','    uci -q delete "wireless.$1.ieee80211w" || true'])
         for key,band in (("wifiChannel2g","2g"),("wifiChannel5g","5g")):
             if key in settings:lines.append('    if [ "$band" = '+band+' ] && [ -n "$device" ]; then uci -q set "wireless.$device.channel='+settings[key]+'"; fi')
-        if settings.get("wifiEnabled")=="1":lines.extend(['    local radio_device="$device" radio_blocked=0 radio_disabled','    [ -n "$radio_device" ] || return 0','    config_get_bool radio_disabled "$radio_device" disabled 0','    if [ "$radio_disabled" = 1 ]; then','      config_foreach rustwrt_check_radio wifi-iface','      if [ "$radio_blocked" = 1 ]; then logger -t rustwrt "LAN AP enable skipped: shared radio has unrelated enabled interfaces"; return 0; fi','    fi','    uci -q set "wireless.$1.disabled=0"','    uci -q set "wireless.$device.disabled=0"'])
+        if settings.get("wifiEnabled")=="1":lines.extend(['    local radio_device="$device" radio_blocked=0 radio_disabled','    [ -n "$radio_device" ] || return 0','    config_get_bool radio_disabled "$radio_device" disabled 0','    if [ "$radio_disabled" = 1 ]; then','      config_foreach rustwrt_check_radio wifi-iface','      if [ "$radio_blocked" = 1 ]; then rustwrt_log "LAN AP enable skipped: shared radio has unrelated enabled interfaces"; return 0; fi','    fi','    uci -q set "wireless.$1.disabled=0"','    uci -q set "wireless.$device.disabled=0"'])
         lines.extend(["  }","  config_foreach rustwrt_ap wifi-iface","  uci commit wireless","fi"])
     if password_hash:=settings.get("rootPasswordHash"):
         # Replace only root's hash, preserving account metadata; no plaintext or passwd prompt.
@@ -657,7 +713,7 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
 }
 """,encoding="utf8")
         lines.extend(['if [ -x /usr/sbin/lighttpd ] && [ -x /www/cgi-bin/luci ] && uci -q get luci.main >/dev/null && /usr/sbin/lighttpd -t -f /etc/lighttpd/lighttpd.conf >/dev/null 2>&1; then',
-            "  uci -q set luci.main.ubuspath=/cgi-bin/luci/admin/ubus", "  uci commit luci", "  rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*", "  /etc/init.d/lighttpd enable", "else", "  [ ! -x /etc/init.d/lighttpd ] || /etc/init.d/lighttpd disable", "  logger -t rustwrt 'Native lighttpd configuration failed; use SSH to recover'", "fi"])
+            "  uci -q set luci.main.ubuspath=/cgi-bin/luci/admin/ubus", "  uci commit luci", "  rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*", "  /etc/init.d/lighttpd enable", "else", "  [ ! -x /etc/init.d/lighttpd ] || /etc/init.d/lighttpd disable", "  rustwrt_log 'Native lighttpd configuration failed; use SSH to recover'", "fi"])
     if settings.get("wwanEnabled")=="1":
         radio=settings["wwanRadio"]
         lines.extend([". /lib/functions.sh","rustwrt_wwan() {",
@@ -693,7 +749,7 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
             '    uci -q add_list "firewall.$zone.network=wwan"; }; then',
             '    uci -q revert network; uci -q revert wireless; uci -q revert firewall; return 1',
             '  fi','  uci commit firewall && uci commit network && uci commit wireless',
-            '}','rustwrt_wwan || logger -t rustwrt "WWAN skipped: required radio, supplicant or WAN firewall zone unavailable"'])
+            '}','rustwrt_wwan || rustwrt_log "WWAN skipped: required radio, supplicant or WAN firewall zone unavailable"'])
     if settings.get("luciHome"):
         route={"overview":"admin/status/overview","interfaces":"admin/network/network","system":"admin/system/system"}[settings["luciHome"]]
         # Only replace the stock index redirect; leave nonstandard vendor portals intact.

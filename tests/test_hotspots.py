@@ -31,3 +31,10 @@ class Hotspots(unittest.TestCase):
         validate_build_credentials(s)
         with self.assertRaises(ValueError):validate_feature_packages(s,{"wpad-mini"})
         validate_feature_packages(s,{"wpad-basic-mbedtls"})
+
+    def test_sae_management_frame_protection(self):
+        for mode,pmf in (("sae","2"),("sae-mixed","1")):
+            s=validate_settings({"hotspots":json.dumps([{**ROW,"encryption":mode}]),"hotspotKeys":json.dumps({"h1":"fixture-passphrase"})})
+            with tempfile.TemporaryDirectory() as tmp:
+                text=overlay_customization(Path(tmp),s).read_text()
+                self.assertIn("wireless.rustwrt_h1.ieee80211w="+pmf,text)

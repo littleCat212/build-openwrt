@@ -4,6 +4,79 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization
 class CustomizationTests(unittest.TestCase):
+    def test_first_boot_exit_is_reported_without_uci_arguments(self):
+        import os
+        import shutil
+        import subprocess
+
+        if not shutil.which("sh"):
+            self.skipTest("requires POSIX shell")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            uci=root/"uci"
+            logger=root/"logger"
+            uci.write_text('#!/bin/sh\nif [ "$1" = commit ]; then exit 7; fi\nexit 0\n')
+            logger.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            uci.chmod(0o755)
+            logger.chmod(0o755)
+            path=overlay_customization(root/"overlay",{"hostname":"fixture-private-host"})
+            path.write_text(path.read_text().replace("/dev/kmsg","/missing-rustwrt-kmsg-fixture"))
+            result=subprocess.run(["sh",str(path)],env={**os.environ,"PATH":str(root)+os.pathsep+os.environ["PATH"]},capture_output=True,text=True)
+            self.assertEqual(result.returncode,7)
+            self.assertEqual(result.stdout.strip(),"-t rustwrt First-boot settings failed (exit 7)")
+            self.assertNotIn("fixture-private-host",result.stdout+result.stderr)
+
+    def test_incompatible_upstream_wan_logs_generic_skip(self):
+        import os
+        import shutil
+        import subprocess
+
+        if not shutil.which("sh"):
+            self.skipTest("requires POSIX shell")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            uci=root/"uci"
+            logger=root/"logger"
+            uci.write_text("#!/bin/sh\nexit 1\n")
+            logger.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            uci.chmod(0o755)
+            logger.chmod(0o755)
+            path=overlay_customization(root/"overlay",{"wanMode":"dhcp","wanMtu":"1452"})
+            path.write_text(path.read_text().replace("/dev/kmsg","/missing-rustwrt-kmsg-fixture"))
+            result=subprocess.run(["sh",str(path)],env={**os.environ,"PATH":str(root)+os.pathsep+os.environ["PATH"]},capture_output=True,text=True,check=True)
+            self.assertEqual(result.stdout.strip(),"-t rustwrt WAN settings skipped: compatible upstream interface missing")
+            self.assertNotIn("1452",result.stdout+result.stderr)
+
+    def test_early_wan_skip_reaches_kernel_log_without_syslog(self):
+        import os
+        import shlex
+        import shutil
+        import subprocess
+
+        if not shutil.which("sh"):
+            self.skipTest("requires POSIX shell")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            uci=root/"uci"
+            uci.write_text("#!/bin/sh\nexit 1\n")
+            uci.chmod(0o755)
+            kmsg=root/"kmsg"
+            kmsg.touch()
+            path=overlay_customization(root/"overlay",{"wanMode":"dhcp"})
+            text=path.read_text().replace("/dev/log",shlex.quote(str(root/"missing-log"))).replace("/dev/kmsg",shlex.quote(str(kmsg)))
+            path.write_text(text)
+            subprocess.run(["sh",str(path)],env={**os.environ,"PATH":str(root)+os.pathsep+os.environ["PATH"]},capture_output=True,text=True,check=True)
+            self.assertEqual(kmsg.read_text(),"<4>rustwrt: WAN settings skipped: compatible upstream interface missing\n")
+
+    def test_lan_ra_and_dhcpv4_can_be_configured_independently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),{"dhcpEnabled":"0","lanIPv6":"1"})
+            text=path.read_text()
+            self.assertIn("dhcp.lan.ignore=1",text)
+            self.assertIn("dhcp.lan.dhcpv4=disabled",text)
+            self.assertIn("dhcp.lan.ra=server",text)
+            self.assertIn("dhcp.lan.dhcpv6=server",text)
+
     def test_wwan_and_luci_landing(self):
         good={"wwanEnabled":"1","wwanRadio":"radio0","wwanSsid":"Fixture 'test'","wwanPsk":"a"*64,"networkRole":"router","luciHome":"interfaces"}
         self.assertEqual(validate_settings(good),good)
@@ -80,7 +153,7 @@ class CustomizationTests(unittest.TestCase):
         settings=validate_settings(preset)
         self.assertEqual(settings,preset)
         validate_target_settings(settings,"openwrt","x86/64")
-        validate_feature_packages(settings,{"luci-theme-bootstrap","dnsmasq"})
+        validate_feature_packages(settings,{"luci-theme-bootstrap","dnsmasq","odhcpd","dropbear"})
         with tempfile.TemporaryDirectory() as tmp:
             path=overlay_customization(Path(tmp),settings);text=path.read_text()
             for expected in ("system.@system[0].hostname=RustWRT","system.@system[0].timezone=ICT-7","system.ntp.server=0.pool.ntp.org","network.lan.ipaddr=192.168.2.1","network.lan.mtu=1500","network.wan.proto=dhcp","network.wan.mtu=1500","network.wan.peerdns=0","network.wan.dns=1.1.1.1","network.wan.dns=1.0.0.1","dhcp.lan.ignore=0","dhcp.lan.start=100","dhcp.lan.limit=150","dhcp.lan.leasetime=12h","dhcp.@dnsmasq[0].dnssec=0","dhcp.lan.ra=server","dhcp.lan.dhcpv6=server","network.wan6.reqprefix=auto","wireless.$1.country=VN","wireless.$1.ssid=","dropbear.@dropbear[0].Port=22","uhttpd.main.redirect_https=0","firewall.@defaults[0].flow_offloading=1","network.globals.packet_steering=0","/etc/init.d/miniupnpd disable","/etc/init.d/cloudflared disable"):
@@ -131,7 +204,7 @@ class CustomizationTests(unittest.TestCase):
         for bad in ({"rootPasswordHash":"password"},{"wifiPsk":"password"},{"wifiEnabled":"1"},{"wifiEncryption":"psk2","wifiSsid":"IEEE"}):
             with self.assertRaises(ValueError):validate_build_credentials(validate_settings(bad))
         settings={"rootPasswordHash":h,"wifiPsk":psk,"wifiSsid":"IEEE","wifiEncryption":"psk2","wifiEnabled":"1","wifiHidden":"1","wifiIsolate":"1","wifiChannel2g":"6","wifiChannel5g":"36"}
-        validate_feature_packages(settings,{"luci-base"})
+        validate_feature_packages(settings,{"luci-base","wpad-basic-mbedtls","dnsmasq","odhcpd"})
         with self.assertRaises(ValueError):validate_feature_packages(settings,{"base-files"})
         with tempfile.TemporaryDirectory() as tmp:
             script=overlay_customization(Path(tmp),settings);text=script.read_text()

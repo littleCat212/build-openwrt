@@ -1,6 +1,6 @@
 import pathlib,sys,tempfile,unittest,itertools
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"tools"))
-from image_selection import TYPES,validate_image_types,build_groups,set_config,validate_generated,image_kind,native_types,convert_virtual_disks,uses_ext4
+from image_selection import TYPES,validate_image_types,build_groups,set_config,validate_generated,image_kind,native_types,convert_virtual_disks,uses_ext4,write_raw_disk,FWTOOL_TRAILER
 class ImageSelectionTests(unittest.TestCase):
     def test_vm_and_container_selection(self):
         for source in ("openwrt","immortalwrt","kwrt"):
@@ -14,6 +14,23 @@ class ImageSelectionTests(unittest.TestCase):
             self.assertIn("CONFIG_TARGET_ROOTFS_TARGZ=y",(root/".config").read_text())
             (root/"rustwrt-x86-64-generic-rootfs.tar.gz").touch()
             validate_generated(root,("rootfs-tar",))
+    def test_openwrt_disk_trailers_and_malformed_input(self):
+        import gzip
+        def trailer(kind,data):
+            return data+FWTOOL_TRAILER.pack(b"FWx0",0,kind,b"\0"*3,len(data)+FWTOOL_TRAILER.size)
+        with tempfile.TemporaryDirectory() as tmp:
+            src=pathlib.Path(tmp)/"test.img.gz"
+            raw=pathlib.Path(tmp)/"test.raw"
+            disk=b"OpenWrt fixture"+b"\0"*(3*1024**2)
+            member=gzip.compress(disk)
+            src.write_bytes(member+trailer(1,b"metadata")+trailer(0,b"signature"))
+            self.assertEqual(write_raw_disk(src,raw),len(disk))
+            self.assertEqual(raw.read_bytes(),disk)
+            for invalid in (member[:-4],member+b"trailing garbage",member+trailer(4,b"unknown")):
+                src.write_bytes(invalid)
+                with self.subTest(invalid=invalid[-16:]),self.assertRaises(ValueError):
+                    write_raw_disk(src,raw)
+
     def test_real_vm_conversion(self):
         import shutil,gzip,subprocess
         if not shutil.which("qemu-img"):self.skipTest("qemu-img unavailable")
@@ -42,6 +59,13 @@ class ImageSelectionTests(unittest.TestCase):
         for bad in ("all","ext4-efi,ext4-efi","ext4-efi,","bad"):
             with self.assertRaises(ValueError):validate_image_types(bad,"kwrt","x86/64")
         with self.assertRaises(ValueError):validate_image_types("ext4-efi","kwrt","mediatek/filogic")
+    def test_exact_arm64_efi_profile(self):
+        context=("openwrt","armsr/armv8","24.10.8","generic")
+        self.assertEqual(validate_image_types("squashfs-efi,ext4-efi",*context),("ext4-efi","squashfs-efi"))
+        with self.assertRaises(ValueError):validate_image_types("ext4-bios",*context)
+        self.assertEqual(validate_image_types("ext4-efi","openwrt","armsr/armv8","25.12.6","generic"),("ext4-efi",))
+        with self.assertRaises(ValueError):validate_image_types("ext4-efi","openwrt","armsr/armv8","25.12.5","generic")
+
     def test_config_disables_unselected_formats(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=pathlib.Path(tmp);cfg=root/".config"

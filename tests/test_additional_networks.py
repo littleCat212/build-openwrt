@@ -50,3 +50,23 @@ class AdditionalNetworks(unittest.TestCase):
             for frag in ("network.wan.metric=20","network.wan6.metric=20","network.rwwan3.metric=5","network.rwwan3.mtu=1492","network.rwwan3.dns=9.9.9.9","network.rwwan3.macaddr=02:00:00:00:00:01","dhcp.rwlan2.start=100","dhcp.rwlan2.limit=50","dhcp.rwlan2.leasetime=6h"):
                 self.assertIn(frag,text)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+
+    def test_extra_lan_dns_ra_and_default_route(self):
+        s=validate_settings(settings([{**LAN,"dns":"9.9.9.9 1.1.1.1","ra":"1"},{**WAN,"defaultRoute":"0"}]))
+        with self.assertRaises(ValueError):validate_feature_packages(s,{"firewall4","dnsmasq"})
+        validate_feature_packages(s,{"firewall4","dnsmasq","odhcpd-ipv6only"})
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),s);script=path.read_text()
+            for frag in ("dhcp.rwlan2.dhcp_option=6,9.9.9.9,1.1.1.1","network.rwlan2.ip6assign=64","dhcp.rwlan2.ra=server","network.rwwan3.defaultroute=0"):
+                self.assertIn(frag,script)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+
+    def test_static_wan_without_default_route_omits_gateway(self):
+        v6={"role":"wan","port":"eth4","proto":"static6","metric":"110","ip":"2001:db8:2::2","prefix":"64","gateway":"fe80::1","defaultRoute":"0"}
+        s=validate_settings(settings([{**WAN,"defaultRoute":"0"},v6]))
+        with tempfile.TemporaryDirectory() as tmp:
+            text=overlay_customization(Path(tmp),s).read_text()
+            self.assertIn("network.rwwan3.defaultroute=0",text)
+            self.assertIn("network.rwwan4.defaultroute=0",text)
+            self.assertNotIn("network.rwwan3.gateway=",text)
+            self.assertNotIn("network.rwwan4.ip6gw=",text)

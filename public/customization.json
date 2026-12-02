@@ -393,12 +393,11 @@
     "wifiHidden": {
       "group": "wireless",
       "type": "enum",
-      "label": "Hide SSID",
+      "label": "Hidden SSID",
       "options": {
         "0": "No",
         "1": "Yes"
-      },
-      "legacy": true
+      }
     },
     "wifiIsolate": {
       "group": "wireless",
@@ -407,8 +406,7 @@
       "options": {
         "0": "Disable",
         "1": "Enable"
-      },
-      "legacy": true
+      }
     },
     "wifiChannel2g": {
       "group": "wireless",
@@ -729,7 +727,9 @@
     "usbMbim": "0",
     "wwanEnabled": "0",
     "iptablesSupport": "0",
-    "wanMetric": "10"
+    "wanMetric": "10",
+    "wifiHidden": "0",
+    "wifiIsolate": "0"
   },
   "x86RootfsSize": "256",
   "packageBundles": {

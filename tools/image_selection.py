@@ -1,6 +1,8 @@
-"""Constrain native x86 ImageBuilder output to explicitly requested image types."""
+"""Constrain native ImageBuilder output to verified target-specific image types."""
 import re
 from pathlib import Path
+import struct
+import zlib
 from kwrt_ext4 import enable_kwrt_ext4
 
 TYPES=("ext4-efi","ext4-bios","squashfs-efi","squashfs-bios")
@@ -11,15 +13,19 @@ def native_types(types):
     if requested.intersection(VM_TYPES):requested.add("ext4-efi")
     return tuple(t for t in TYPES if t in requested)+(("rootfs-tar",) if "rootfs-tar" in requested else ())
 def uses_ext4(types):return any(t.startswith("ext4-") or t in VM_TYPES for t in types)
-def validate_image_types(value,source,target):
+def validate_image_types(value,source,target,version="",profile=""):
     if not value:
         return ()
-    if source not in ("openwrt","immortalwrt","kwrt") or target!="x86/64":
-        raise ValueError("Image selection is limited to native x86/64")
+    if source in ("openwrt","immortalwrt","kwrt") and target=="x86/64":
+        available=OUTPUT_TYPES
+    elif (source,target,profile)==("openwrt","armsr/armv8","generic") and version in ("24.10.8","25.12.6"):
+        available=("ext4-efi","squashfs-efi")
+    else:
+        raise ValueError("Image selection is unavailable for this firmware profile")
     types=value.split(",")
-    if len(types)!=len(set(types)) or any(t not in OUTPUT_TYPES for t in types):
+    if len(types)!=len(set(types)) or any(t not in available for t in types):
         raise ValueError("Invalid firmware image selection")
-    return tuple(t for t in OUTPUT_TYPES if t in types)
+    return tuple(t for t in available if t in types)
 
 def build_groups(types):
     # Share one build whenever both filesystems request identical boot formats.
@@ -67,9 +73,55 @@ def validate_generated(folder,types):
         raise ValueError("Native ImageBuilder did not produce exactly the requested combined images")
 
 
+FWTOOL_TRAILER=struct.Struct(">4sIB3sI")
+DISK_CHUNK=1024*1024
+MAX_RAW_DISK_BYTES=2*1024**3
+
+
+def gzip_disk_payload_length(stream):
+    # fwtool adds the metadata and optional signature after the gzip member.
+    end=stream.seek(0,2)
+    while end>=FWTOOL_TRAILER.size:
+        stream.seek(end-FWTOOL_TRAILER.size)
+        magic,_,kind,padding,length=FWTOOL_TRAILER.unpack(stream.read(FWTOOL_TRAILER.size))
+        if magic!=b"FWx0":
+            break
+        if kind not in (0,1) or padding!=b"\0\0\0" or not FWTOOL_TRAILER.size<length<end:
+            raise ValueError("Invalid OpenWrt image metadata trailer")
+        end-=length
+    stream.seek(0)
+    return end
+
+
+def write_raw_disk(source,raw):
+    size=0
+    with source.open("rb") as stream,raw.open("wb") as output:
+        compressed=source.name.endswith(".gz")
+        remaining=gzip_disk_payload_length(stream) if compressed else stream.seek(0,2)
+        stream.seek(0)
+        decoder=zlib.decompressobj(16+zlib.MAX_WBITS) if compressed else None
+        while remaining:
+            chunk=stream.read(min(remaining,DISK_CHUNK))
+            if not chunk:
+                raise ValueError("Truncated raw disk input")
+            remaining-=len(chunk)
+            while chunk:
+                data=decoder.decompress(chunk,DISK_CHUNK) if decoder else chunk
+                chunk=decoder.unconsumed_tail if decoder and not decoder.eof else b""
+                size+=len(data)
+                if size>MAX_RAW_DISK_BYTES:
+                    raise ValueError("Raw disk exceeds conversion limit")
+                output.write(data)
+            if decoder and decoder.eof and (decoder.unused_data or remaining):
+                raise ValueError("Unexpected data after gzip disk member")
+        if decoder and not decoder.eof:
+            raise ValueError("Truncated gzip disk member")
+    return size
+
+
 def convert_virtual_disks(staged,types):
     # Convert the verified generated raw EFI disk. Do not accept user file paths.
-    import gzip,shutil,subprocess,tempfile,json
+    import subprocess,tempfile,json
     requested=[t for t in VM_TYPES if t in types]
     if not requested:return
     staged=Path(staged)
@@ -78,13 +130,7 @@ def convert_virtual_disks(staged,types):
     src=sources[0]
     with tempfile.TemporaryDirectory(dir=staged.parent) as tmp:
         raw=Path(tmp)/"disk.raw"
-        opener=gzip.open if src.name.endswith(".gz") else open
-        with opener(src,"rb") as inp,raw.open("wb") as out:
-            size=0
-            while chunk:=inp.read(1024*1024):
-                size+=len(chunk)
-                if size>2*1024**3:raise ValueError("Raw disk exceeds conversion limit")
-                out.write(chunk)
+        size=write_raw_disk(src,raw)
         for fmt in requested:
             stem=re.sub(r"\.img(?:\.gz)?$","",src.name)
             dest=staged/(stem+"."+fmt)
