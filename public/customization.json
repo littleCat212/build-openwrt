@@ -669,6 +669,11 @@
       "group": "networkExtra",
       "label": "Additional LAN/WAN",
       "type": "interfaces"
+    },
+    "hotspots": {
+      "group": "wireless",
+      "label": "Additional hotspots",
+      "type": "hotspots"
     }
   },
   "preset": {

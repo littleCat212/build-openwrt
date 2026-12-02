@@ -37,7 +37,8 @@ def build():
     # Package names are visible only in the private result. Avoid matching user setting values.
     try:
         settings=json.loads(job["payload"].get("settings") or "{}")
-        private_values=[settings.get(k,"") for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","sshKey")]
+        private_values=[settings.get(k,"") for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","sshKey","hotspotKeys")]
+        private_values.extend(json.loads(settings.get("hotspotKeys","{}")).values())
     except (TypeError,ValueError,AttributeError):
         private_values=[]
     safe=SafeBuildLog(private_values)

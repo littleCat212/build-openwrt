@@ -108,8 +108,9 @@ def main():
     if raw_settings is None and os.environ.get("GITHUB_EVENT_PATH"):
         raw_settings=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf8")).get("inputs",{}).get("settings","")
     settings=validate_build_credentials(validate_settings(raw_settings or ""))
-    for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk"):
+    for key in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys"):
         if settings.get(key):print("::add-mask::"+settings[key].replace("%","%25"),flush=True)
+    for key in json.loads(settings.get("hotspotKeys","{}")).values():print("::add-mask::"+key,flush=True)
     image_types=validate_image_types(os.environ.get("FW_IMAGE_TYPES",""),source,target)
     if image_types and not uses_ext4(image_types):
         settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
@@ -201,7 +202,7 @@ def main():
     result={"brand":branding["brand"],"branding":branding,"source":source,"version":version,"target":target,"profile":profile,"packageChanges":packages,"imagebuilder":{"name":name,"sha256":digest},"images":images}
     if image_types:result["imageTypes"]=list(image_types)
     result["rustwrtFeed"]=feed
-    result["customization"]={k:v for k,v in settings.items() if k not in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk")}
+    result["customization"]={k:v for k,v in settings.items() if k not in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys")}
     (a.output/"build-manifest.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
 if __name__=="__main__":
     try:main()

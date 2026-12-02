@@ -2,7 +2,7 @@
 import ipaddress,json,re,shlex,secrets
 from pathlib import Path
 CONFIG=json.loads((Path(__file__).resolve().parents[1]/"public/customization.json").read_text(encoding="utf8"))
-FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk"}
+FIELDS={"language","hostname","timezone","lanIp","lanPrefix",*CONFIG["fields"],"rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys"}
 def ipv6_unicast(value):
     if not re.fullmatch(r"[0-9A-Fa-f:]+",value):raise ValueError("Invalid IPv6 address")
     address=ipaddress.IPv6Address(value)
@@ -14,7 +14,7 @@ def validate_additional_networks(value, settings=None):
     try:rows=json.loads(value)
     except (ValueError,TypeError):raise ValueError("Invalid additional interfaces")
     if len(value)>1024 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
-    ports=set();ranges=[];result=[]
+    ports=set();metrics=set();ranges=[];result=[]
     def add_range(ip,prefix,private_only):
         address=ipaddress.IPv4Address(ip)
         if prefix not in CONFIG["netmasks"]:raise ValueError("Invalid interface prefix")
@@ -35,7 +35,8 @@ def validate_additional_networks(value, settings=None):
             row.update(ip=r["ip"],prefix=r["prefix"],dhcp=r["dhcp"])
         else:
             if r.get("proto") not in ("dhcp","static") or r.get("dhcp") or not re.fullmatch(r"(?:[1-9][0-9]{2}|[1-9][0-9]{3})",r.get("metric","")):raise ValueError("Additional WAN requires DHCP or Static IPv4 and metric 100-9999")
-            row["metric"]=r["metric"]
+            if r["metric"] in metrics:raise ValueError("WAN route metrics must be distinct")
+            metrics.add(r["metric"]);row["metric"]=r["metric"]
             if r["proto"]=="static":
                 if not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"] or not r.get("gateway"):raise ValueError("Static WAN requires IP, prefix and gateway")
                 net=add_range(r["ip"],r["prefix"],False);g=ipaddress.IPv4Address(r["gateway"])
@@ -44,6 +45,28 @@ def validate_additional_networks(value, settings=None):
             elif any(r.get(k) for k in ("ip","prefix","gateway")):raise ValueError("DHCP WAN cannot specify a static address")
         result.append(row)
     return json.dumps(result,separators=(",",":")) if result else ""
+
+def validate_hotspots(value, settings=None):
+    settings=settings or {}
+    try:rows=json.loads(value)
+    except (ValueError,TypeError):raise ValueError("Invalid hotspot configuration")
+    if len(value)>1024 or not isinstance(rows,list) or len(rows)>4:raise ValueError("Maximum four additional hotspots")
+    ids=set();ssids=set();result=[]
+    if settings.get("wifiSsid"):
+        ssids.add(settings["wifiSsid"])
+        if settings.get("wifiLayout")=="split":ssids.update(settings["wifiSsid"]+"-"+band for band in ("2G","5G","6G"))
+    for r in rows:
+        if not isinstance(r,dict) or set(r)!={"id","radio","ssid","isolate"} or any(not isinstance(v,str) for v in r.values()) or not re.fullmatch(r"h[1-4]",r["id"]) or r["id"] in ids or not re.fullmatch(r"radio[0-7]",r["radio"]) or r["isolate"] not in ("0","1"):raise ValueError("Invalid hotspot configuration")
+        if not r["ssid"].strip() or any(ord(c)<32 or ord(c)==127 for c in r["ssid"]) or len(r["ssid"].encode("utf8"))>32 or r["ssid"] in ssids:raise ValueError("Hotspot SSID must be unique and 1-32 bytes")
+        ids.add(r["id"]);ssids.add(r["ssid"]);result.append({k:r[k] for k in ("id","radio","ssid","isolate")})
+    return json.dumps(result,separators=(",",":"),ensure_ascii=False) if result else ""
+
+def validate_hotspot_keys(value,settings):
+    try:keys=json.loads(value)
+    except (ValueError,TypeError):raise ValueError("Invalid hotspot keys")
+    ids=[r["id"] for r in json.loads(settings.get("hotspots","[]"))]
+    if not ids or not isinstance(keys,dict) or set(keys)!=set(ids) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in keys.values()):raise ValueError("Invalid hotspot keys")
+    return json.dumps({k:keys[k] for k in ids},separators=(",",":"))
 
 def validate_settings(raw):
     if raw is None or raw=="":return {}
@@ -74,6 +97,8 @@ def validate_settings(raw):
         value=raw.get(key,"")
         if not value:continue
         kind=spec["type"]
+        if kind=="hotspots":
+            out[key]=validate_hotspots(value);continue
         if kind=="interfaces":
             out[key]=validate_additional_networks(value);continue
         if kind=="kernel":
@@ -171,15 +196,20 @@ def validate_settings(raw):
         if not out.get("lanIp"):raise ValueError("Additional interfaces require a configured main LAN")
         out["additionalNetworks"]=validate_additional_networks(out["additionalNetworks"],out)
     else:out.pop("additionalNetworks",None)
+    if out.get("hotspots"):out["hotspots"]=validate_hotspots(out["hotspots"],out)
+    else:out.pop("hotspots",None)
+    if raw.get("hotspotKeys"):out["hotspotKeys"]=validate_hotspot_keys(raw["hotspotKeys"],out)
     return out
 
 def validate_target_settings(settings,source,target):
+    if settings.get("hotspots") and source not in ("openwrt","immortalwrt","kwrt"):raise ValueError("Hotspots require a native firmware build")
     if settings.get("additionalNetworks") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt") or settings.get("networkRole") in ("side","ap")):raise ValueError("Additional interfaces require x86/64 and Main router mode")
     if settings.get("portLayout") in ("swap","eth0") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Ethernet port assignment is limited to x86/64")
     if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1" or settings.get("rootfsExpandSize")) and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
 
 def validate_build_credentials(settings):
+    if settings.get("hotspots") and not settings.get("hotspotKeys"):raise ValueError("Enter a password for each hotspot")
     if (settings.get("wwanEnabled")=="1")!=bool(settings.get("wwanPsk")):raise ValueError("WWAN requires its WPA2 key")
     if settings.get("wanMode")=="pppoe" and not (settings.get("wanUsername") and settings.get("wanPassword")):raise ValueError("Enter PPPoE username and password")
     active=bool(settings.get("wifiEncryption"))
@@ -197,6 +227,7 @@ def validate_build_credentials(settings):
 
 def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
+    if settings.get("hotspots") and not any(re.fullmatch(r"(?:hostapd|wpad)(?:-mini|-basic|-mesh)?(?:-(?:mbedtls|openssl|wolfssl))?",p) for p in selected):raise ValueError("Hotspots require a compatible hostapd or wpad package")
     if settings.get("additionalNetworks"):
         if not {"firewall4","firewall"}.intersection(selected):raise ValueError("Additional interfaces require a firewall package")
         if any(r["role"]=="lan" and r["dhcp"]=="1" for r in json.loads(settings["additionalNetworks"])) and not any(re.match(r"^dnsmasq(?:-|$)",p) for p in selected):raise ValueError("Additional LAN DHCP requires dnsmasq")
@@ -255,6 +286,9 @@ def additional_network_commands(settings):
             '  ! uci -q get dhcp.'+name+' >/dev/null || return 1'])
     cmds=[]
     def put(k,v):cmds.append("uci -q set "+shlex.quote(k+"="+v))
+    if any(r["role"]=="wan" for r in rows) and settings.get("wanMode") in ("dhcp","static","pppoe"):
+        lines.append('  [ "$(uci -q get network.wan.proto)" = '+shlex.quote(settings["wanMode"])+' ] || return 1')
+        put("network.wan.metric","10")
     for r in rows:
         name="rw"+r["role"]+r["port"][3:];base="network."+name
         put(base,"interface");put(base+".device",r["port"]);put(base+".proto",r["proto"])
@@ -278,6 +312,43 @@ def additional_network_commands(settings):
     lines.extend(["  }; then","    uci -q revert network || true; uci -q revert firewall || true; uci -q revert dhcp || true; return 1","  fi",
                   "  uci commit firewall && uci commit dhcp && uci commit network",
                   "}","rustwrt_extra_networks || logger -t rustwrt 'Additional interfaces skipped: unavailable port, existing configuration or unsupported firewall'"])
+    return lines
+
+def hotspot_commands(settings):
+    rows=json.loads(settings["hotspots"]);keys=json.loads(settings["hotspotKeys"])
+    lines=[". /lib/functions.sh","rustwrt_hotspots() {",
+           '  [ -f /etc/config/wireless ] && uci -q get network.lan >/dev/null || return 1',
+           '  [ -x /usr/sbin/hostapd ] || return 1',
+           '  [ -z "$(uci -q changes wireless)" ] || return 1',
+           '  local radio wanted_ssid band hwmode blocked',
+           '  rustwrt_check_hotspot_iface() {',
+           '    local device ssid disabled mode network',
+           '    config_get device "$1" device',
+           '    config_get ssid "$1" ssid',
+           '    [ "$ssid" != "$wanted_ssid" ] || blocked=1',
+           '    [ "$device" = "$radio" ] || return 0',
+           '    config_get_bool disabled "$1" disabled 0',
+           '    [ "$disabled" = 0 ] || return 0',
+           '    config_get mode "$1" mode; config_get network "$1" network',
+           '    [ "$mode" = ap ] && [ "$network" = lan ] || blocked=1',
+           '  }','  config_load wireless']
+    cmds=[]
+    for r in rows:
+        radio=r["radio"];name="rustwrt_"+r["id"]
+        lines.extend(['  radio='+radio,'  wanted_ssid='+shlex.quote(r["ssid"]),
+                      '  [ "$(uci -q get wireless.$radio)" = wifi-device ] || return 1',
+                      '  config_get band "$radio" band; config_get hwmode "$radio" hwmode',
+                      '  [ -n "$band" ] || case "$hwmode" in 11g|11b) band=2g;; 11a) band=5g;; esac',
+                      '  case "$band" in 2g|5g) ;; *) return 1;; esac',
+                      '  ! uci -q get wireless.'+name+' >/dev/null || return 1',
+                      '  blocked=0; config_foreach rustwrt_check_hotspot_iface wifi-iface',
+                      '  [ "$blocked" = 0 ] || return 1'])
+        for k,v in [(name,"wifi-iface"),(name+".device",radio),(name+".mode","ap"),(name+".network","lan"),(name+".ssid",r["ssid"]),(name+".encryption","psk2"),(name+".key",keys[r["id"]]),(name+".isolate",r["isolate"]),(name+".disabled","0"),(radio+".disabled","0")]:
+            cmds.append("uci -q set "+shlex.quote("wireless."+k+"="+v))
+    lines.append("  if ! {")
+    lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
+    lines.extend(["  }; then","    uci -q revert wireless || true; return 1","  fi",
+                  "  uci commit wireless","}","rustwrt_hotspots || logger -t rustwrt 'Hotspots skipped: missing or incompatible radio, AP provider or existing configuration'"])
     return lines
 
 def overlay_customization(overlay,settings):
@@ -540,6 +611,7 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
             '  printf %s '+shlex.quote('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/cgi-bin/luci/'+route+'"><a href="/cgi-bin/luci/'+route+'">LuCI</a>')+' > /www/index.html',
             'fi'])
     if settings.get("additionalNetworks"):lines.extend(additional_network_commands(settings))
+    if settings.get("hotspots"):lines.extend(hotspot_commands(settings))
     lines.append("exit 0")
-    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk")) else 0o755)
+    path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk","hotspotKeys")) else 0o755)
     return path
