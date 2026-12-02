@@ -664,6 +664,11 @@
       "label": "Kernel version",
       "type": "kernel",
       "legacy": true
+    },
+    "additionalNetworks": {
+      "group": "networkExtra",
+      "label": "Additional LAN/WAN",
+      "type": "interfaces"
     }
   },
   "preset": {

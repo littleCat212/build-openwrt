@@ -9,6 +9,42 @@ def ipv6_unicast(value):
     if address.is_unspecified or address.is_loopback or address.is_multicast:raise ValueError("Invalid IPv6 unicast address")
     return address
 
+def validate_additional_networks(value, settings=None):
+    settings=settings or {}
+    try:rows=json.loads(value)
+    except (ValueError,TypeError):raise ValueError("Invalid additional interfaces")
+    if len(value)>1024 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
+    ports=set();ranges=[];result=[]
+    def add_range(ip,prefix,private_only):
+        address=ipaddress.IPv4Address(ip)
+        if prefix not in CONFIG["netmasks"]:raise ValueError("Invalid interface prefix")
+        net=ipaddress.IPv4Network(f"{ip}/{prefix}",strict=False)
+        if address in (net.network_address,net.broadcast_address):raise ValueError("Invalid interface host address")
+        if private_only and not any(net.subnet_of(ipaddress.IPv4Network(n)) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):raise ValueError("Additional LAN requires a private subnet")
+        if any(net.overlaps(r) for r in ranges):raise ValueError("Interface subnets overlap")
+        ranges.append(net);return net
+    if settings.get("lanIp"):add_range(settings["lanIp"],settings.get("lanPrefix","24"),True)
+    if settings.get("wanMode")=="static" and settings.get("wanIp"):add_range(settings["wanIp"],settings["wanPrefix"],False)
+    for r in rows:
+        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
+        ports.add(r["port"])
+        row={"role":r["role"],"port":r["port"],"proto":r.get("proto","")}
+        if r["role"]=="lan":
+            if r.get("proto")!="static" or r.get("dhcp") not in ("0","1") or r.get("gateway") or r.get("metric") or not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"]:raise ValueError("Additional LAN requires IP, prefix and DHCP setting")
+            add_range(r["ip"],r["prefix"],True)
+            row.update(ip=r["ip"],prefix=r["prefix"],dhcp=r["dhcp"])
+        else:
+            if r.get("proto") not in ("dhcp","static") or r.get("dhcp") or not re.fullmatch(r"(?:[1-9][0-9]{2}|[1-9][0-9]{3})",r.get("metric","")):raise ValueError("Additional WAN requires DHCP or Static IPv4 and metric 100-9999")
+            row["metric"]=r["metric"]
+            if r["proto"]=="static":
+                if not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"] or not r.get("gateway"):raise ValueError("Static WAN requires IP, prefix and gateway")
+                net=add_range(r["ip"],r["prefix"],False);g=ipaddress.IPv4Address(r["gateway"])
+                if g not in net or g in (net.network_address,net.broadcast_address,ipaddress.IPv4Address(r["ip"])):raise ValueError("WAN gateway must be a distinct host in the WAN subnet")
+                row.update(ip=r["ip"],prefix=r["prefix"],gateway=r["gateway"])
+            elif any(r.get(k) for k in ("ip","prefix","gateway")):raise ValueError("DHCP WAN cannot specify a static address")
+        result.append(row)
+    return json.dumps(result,separators=(",",":")) if result else ""
+
 def validate_settings(raw):
     if raw is None or raw=="":return {}
     if isinstance(raw,str):
@@ -38,6 +74,8 @@ def validate_settings(raw):
         value=raw.get(key,"")
         if not value:continue
         kind=spec["type"]
+        if kind=="interfaces":
+            out[key]=validate_additional_networks(value);continue
         if kind=="kernel":
             if not re.fullmatch(r"[0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,5}",value):raise ValueError("Invalid kernel version")
             out[key]=value;continue
@@ -129,9 +167,14 @@ def validate_settings(raw):
         if not 256<=int(initial)<=1024 or out.get("rootfsAutoExpand","1")!="1":raise ValueError("Invalid initial rootfs for expansion")
         if out["rootfsExpandSize"]!="auto" and int(out["rootfsExpandSize"])<int(initial):raise ValueError("Expansion target cannot be smaller than initial rootfs")
         out.update(rootfsSize=initial,rootfsAutoExpand="1")
+    if out.get("additionalNetworks"):
+        if not out.get("lanIp"):raise ValueError("Additional interfaces require a configured main LAN")
+        out["additionalNetworks"]=validate_additional_networks(out["additionalNetworks"],out)
+    else:out.pop("additionalNetworks",None)
     return out
 
 def validate_target_settings(settings,source,target):
+    if settings.get("additionalNetworks") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt") or settings.get("networkRole") in ("side","ap")):raise ValueError("Additional interfaces require x86/64 and Main router mode")
     if settings.get("portLayout") in ("swap","eth0") and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Ethernet port assignment is limited to x86/64")
     if (settings.get("rootfsSize") or settings.get("rootfsAutoExpand")=="1" or settings.get("rootfsExpandSize")) and (target!="x86/64" or source not in ("openwrt","immortalwrt","kwrt")):raise ValueError("Rootfs resize is limited to native x86/64 builds")
     return settings
@@ -154,6 +197,9 @@ def validate_build_credentials(settings):
 
 def validate_feature_packages(settings,selected):
     from package_policy import webserver_mode,is_luci
+    if settings.get("additionalNetworks"):
+        if not {"firewall4","firewall"}.intersection(selected):raise ValueError("Additional interfaces require a firewall package")
+        if any(r["role"]=="lan" and r["dhcp"]=="1" for r in json.loads(settings["additionalNetworks"])) and not any(re.match(r"^dnsmasq(?:-|$)",p) for p in selected):raise ValueError("Additional LAN DHCP requires dnsmasq")
     if settings.get("wwanEnabled")=="1" and not set(CONFIG["wwanProviders"]).intersection(selected):raise ValueError("WWAN requires a WPA supplicant package")
     if settings.get("luciHome") and not any(is_luci(p) for p in selected):raise ValueError("LuCI landing page requires LuCI")
     for key,names in CONFIG.get("packageBundles",{}).items():
@@ -178,6 +224,61 @@ def validate_feature_packages(settings,selected):
     if settings.get("serviceUpnp")=="1" and not any(re.match(r"^miniupnpd(?:-|$)",p) for p in selected):raise ValueError("Enable UPnP only with its package installed")
     if settings.get("serviceCloudflared")=="1" and "cloudflared" not in selected:raise ValueError("Enable Cloudflared only with its package installed")
     return settings
+
+def additional_network_commands(settings):
+    """Only use unassigned, existing physical Ethernet ports; never move upstream ports."""
+    rows=json.loads(settings["additionalNetworks"])
+    if not rows:return []
+    lines=[". /lib/functions.sh","rustwrt_extra_networks() {",
+           "  local lan_zone wan_zone lan_count wan_count",
+           "  lan_zone=; wan_zone=; lan_count=0; wan_count=0",
+           "  rustwrt_find_zones() {",
+           '    local name; config_get name "$1" name',
+           '    case "$name" in lan) lan_zone="$1"; lan_count=$((lan_count+1));; wan) wan_zone="$1"; wan_count=$((wan_count+1));; esac',
+           "  }",
+           "  config_load firewall",
+           "  config_foreach rustwrt_find_zones zone",
+           '  [ "$lan_count" = 1 ] && [ "$wan_count" = 1 ] || return 1',
+           '  case "$lan_zone:$wan_zone" in *[!a-zA-Z0-9_:]*) return 1;; esac',
+           '  [ "$(uci -q get firewall.$wan_zone.masq || true)" = 1 ] || return 1',
+           '  case "$(uci -q get firewall.$wan_zone.input || true)" in REJECT|DROP|reject|drop) ;; *) return 1;; esac',
+           '  [ -f /etc/config/network ] && [ -f /etc/config/firewall ] && [ -f /etc/config/dhcp ] || return 1',
+           '  [ -z "$(uci -q changes network)" ] && [ -z "$(uci -q changes firewall)" ] && [ -z "$(uci -q changes dhcp)" ] || return 1',
+           '  local existing; existing=$(uci -q show network) || return 1']
+    # Check every candidate before making any changes. A single invalid port aborts the whole set.
+    for r in rows:
+        port=r["port"];name="rw"+r["role"]+port[3:]
+        lines.extend([
+            '  [ -e /sys/class/net/'+port+'/device ] && [ ! -e /sys/class/net/'+port+'/master ] || return 1',
+            '  if printf "%s\n" "$existing" | grep -Eq '+shlex.quote(r"(^|[^[:alnum:]_])"+port+r"([^[:alnum:]_]|$)")+'; then return 1; fi',
+            '  ! uci -q get network.'+name+' >/dev/null || return 1',
+            '  ! uci -q get dhcp.'+name+' >/dev/null || return 1'])
+    cmds=[]
+    def put(k,v):cmds.append("uci -q set "+shlex.quote(k+"="+v))
+    for r in rows:
+        name="rw"+r["role"]+r["port"][3:];base="network."+name
+        put(base,"interface");put(base+".device",r["port"]);put(base+".proto",r["proto"])
+        if r["proto"]=="static":
+            put(base+".ipaddr",r["ip"]);put(base+".netmask",CONFIG["netmasks"][r["prefix"]])
+        if r["role"]=="lan":
+            cmds.append('uci -q add_list "firewall.$lan_zone.network='+name+'"')
+            if r["dhcp"]=="1":
+                net=ipaddress.IPv4Network(f"{r['ip']}/{r['prefix']}",strict=False)
+                host=int(ipaddress.IPv4Address(r["ip"]))-int(net.network_address)
+                lo,hi=max([(1,host-1),(host+1,net.num_addresses-2)],key=lambda p:p[1]-p[0])
+                put("dhcp."+name,"dhcp");put("dhcp."+name+".interface",name)
+                put("dhcp."+name+".start",str(lo));put("dhcp."+name+".limit",str(min(150,hi-lo+1)));put("dhcp."+name+".leasetime","12h")
+                for opt in ("ra","dhcpv6","ndp"):put("dhcp."+name+"."+opt,"disabled")
+        else:
+            put(base+".metric",r["metric"]);put(base+".ipv6","0")
+            if r["proto"]=="static":put(base+".gateway",r["gateway"])
+            cmds.append('uci -q add_list "firewall.$wan_zone.network='+name+'"')
+    lines.append("  if ! {")
+    lines.extend("    "+cmd+(" &&" if i<len(cmds)-1 else ";") for i,cmd in enumerate(cmds))
+    lines.extend(["  }; then","    uci -q revert network || true; uci -q revert firewall || true; uci -q revert dhcp || true; return 1","  fi",
+                  "  uci commit firewall && uci commit dhcp && uci commit network",
+                  "}","rustwrt_extra_networks || logger -t rustwrt 'Additional interfaces skipped: unavailable port, existing configuration or unsupported firewall'"])
+    return lines
 
 def overlay_customization(overlay,settings):
     settings=validate_build_credentials(validate_settings(settings))
@@ -438,6 +539,7 @@ $HTTP["url"] =~ "^/cgi-bin/(luci(/|$)|cgi-(backup|download|upload|exec)$)" {
         lines.extend(['if [ -f /www/index.html ] && [ ! -L /www/index.html ] && [ "$(wc -c < /www/index.html)" -lt 2048 ] && grep -q "/cgi-bin/luci" /www/index.html && grep -qi "http-equiv=.*refresh" /www/index.html; then',
             '  printf %s '+shlex.quote('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/cgi-bin/luci/'+route+'"><a href="/cgi-bin/luci/'+route+'">LuCI</a>')+' > /www/index.html',
             'fi'])
+    if settings.get("additionalNetworks"):lines.extend(additional_network_commands(settings))
     lines.append("exit 0")
     path=overlay/"etc/uci-defaults/99-z-rustwrt-customization";path.parent.mkdir(parents=True,exist_ok=True);path.write_text("\n".join(lines)+"\n",encoding="utf8");path.chmod(0o700 if settings.get("wifiEnabled")=="0" and settings.get("wifiEncryption") or any(settings.get(k) for k in ("rootPasswordHash","wifiPsk","wifiPsk2g","wifiPsk5g","wanUsername","wanPassword","wifiPassphrase","cloudflaredToken","wwanPsk")) else 0o755)
     return path
