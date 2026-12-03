@@ -8,7 +8,7 @@ from rustwrt_feed import configure
 from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
 from kwrt_ext4 import enable_kwrt_ext4,require_ext4_images
-from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated,native_types,uses_ext4,convert_virtual_disks,retain_profile_images
+from image_selection import validate_image_types,build_groups,set_config,image_kind,validate_generated,native_types,uses_ext4,convert_virtual_disks,retain_profile_images,retain_profile_files
 from customization import validate_settings,validate_target_settings,validate_feature_packages,overlay_customization,validate_build_credentials
 
 PHASE="validation"
@@ -179,7 +179,11 @@ def main():
         print("RUSTWRT_EVENT:manifest_done",flush=True)
         phase("image")
         if settings.get("rootfsSize"):print(f"RUSTWRT_METRIC:rootfs:{int(settings['rootfsSize'])}:0:0",flush=True)
-        if image_types and set(image_types).issubset({"factory","sysupgrade"}):
+        if image_types and all(t.startswith("file-") for t in image_types):
+            run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))
+            if not staged.is_dir():raise ValueError("No ImageBuilder output directory")
+            retain_profile_files(staged,image_types,profile_images)
+        elif image_types and set(image_types).issubset({"factory","sysupgrade"}):
             run_image(folders[0],profile,packages,staged,overlay,settings.get("rootfsSize"))
             if not staged.is_dir():raise ValueError("No ImageBuilder output directory")
             retain_profile_images(staged,image_types,profile_images)

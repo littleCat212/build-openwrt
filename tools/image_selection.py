@@ -22,6 +22,23 @@ def simple_profile_choices(images):
             if not isinstance(name,str) or not name.endswith("-squashfs-"+kind+".bin"):return ()
             counts[kind]+=1
     return PROFILE_TYPES if all(counts[kind]==1 for kind in PROFILE_TYPES) else ()
+BOARD_FILE_NAME=re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,219}$")
+BOARD_FILE_SUFFIX=re.compile(r"\.(?:bin|img(?:\.gz)?|itb|iso|tar(?:\.gz|\.bz2)?|vmdk|vdi|qcow2|vhdx|trx|ubi|ubifs|fip|chk|fit|lxl|gz|dtb|scr)$")
+BOARD_SHA=re.compile(r"^[a-fA-F0-9]{64}$")
+def profile_file_choices(images):
+    """Exact opaque checksum-derived IDs; metadata is obtained from upstream profiles.json."""
+    if not isinstance(images,list):return ()
+    selected=[]
+    counts={}
+    for image in images:
+        if not isinstance(image,dict):continue
+        name,digest=image.get("name"),image.get("sha256")
+        if not isinstance(name,str) or not BOARD_FILE_NAME.fullmatch(name) or not BOARD_FILE_SUFFIX.search(name):continue
+        if not isinstance(digest,str) or not BOARD_SHA.fullmatch(digest):continue
+        key="file-"+digest[:20].lower()
+        counts[key]=counts.get(key,0)+1
+        selected.append((name,key))
+    return tuple(id for _,id in sorted(selected) if counts[id]==1)[:32]
 def native_types(types):
     requested=set(types)
     if requested.intersection(VM_TYPES):requested.add("ext4-efi")
@@ -34,6 +51,8 @@ def validate_image_types(value,source,target,version="",profile="",images=None):
         available=OUTPUT_TYPES
     elif (source,target,profile)==("openwrt","armsr/armv8","generic") and version in ("24.10.8","25.12.6"):
         available=("ext4-efi","squashfs-efi")
+    elif source in ("openwrt","immortalwrt","kwrt") and target!="x86/64" and profile_file_choices(images):
+        available=profile_file_choices(images)
     elif source in ("openwrt","immortalwrt") and target!="x86/64" and simple_profile_choices(images):
         available=PROFILE_TYPES
     else:
@@ -87,6 +106,24 @@ def validate_generated(folder,types):
     actual={image_kind(p.name) for p in Path(folder).rglob("*") if p.is_file() and not p.is_symlink()}
     if actual-{None}!=set(types):
         raise ValueError("Native ImageBuilder did not produce exactly the requested combined images")
+
+def retain_profile_files(folder,types,profile_images):
+    """Match selected IDs to upstream profile names, never to untrusted client paths."""
+    available=profile_file_choices(profile_images)
+    if not types or any(t not in available for t in types) or len(types)!=len(set(types)):
+        raise ValueError("Invalid profile file selection")
+    image_map={"file-"+image["sha256"][:20].lower():image["name"] for image in profile_images
+       if isinstance(image,dict) and isinstance(image.get("sha256"),str)
+       and "file-"+image["sha256"][:20].lower() in available}
+    expected={image_map[id] for id in types}
+    if len(expected)!=len(types):raise ValueError("Ambiguous selected profile firmware filenames")
+    files=[path for path in Path(folder).rglob("*")
+           if path.is_file() and not path.is_symlink() and BOARD_FILE_SUFFIX.search(path.name)]
+    for name in expected:
+        if sum(path.name==name for path in files)!=1:
+            raise ValueError("ImageBuilder did not produce exactly the selected profile file")
+    for path in files:
+        if path.name not in expected:path.unlink()
 
 def retain_profile_images(folder,types,profile_images):
     """Publish only explicitly requested board-specific images after native generation.

@@ -114,4 +114,42 @@ class ImageSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"did not produce"):
                 retain_profile_images(root,("sysupgrade",),meta)
             self.assertTrue((root/names["factory"]).exists())
+class BoardFileSelectionTests(unittest.TestCase):
+    def test_verified_file_selection_and_strict_output_filter(self):
+        from image_selection import profile_file_choices,retain_profile_files
+        images=[
+            {"type":"kernel","name":"router-initramfs-kernel.bin","sha256":"b"*64},
+            {"type":"sysupgrade","name":"router-squashfs-sysupgrade.bin","sha256":"a"*64},
+            {"type":"preloader.bin","name":"router-emmc-preloader.bin","sha256":"c"*64},
+            {"type":"bl31-uboot.fip","name":"router-emmc-bl31-uboot.fip","sha256":"d"*64},
+        ]
+        choices=profile_file_choices(images)
+        self.assertEqual(len(choices),4)
+        ctx=("openwrt","mediatek/filogic","25.12.6","router")
+        self.assertEqual(validate_image_types(",".join(choices[:2]),*ctx,images=images),choices[:2])
+        for wrong in ("factory","file-"+"f"*20,"file-"+"a"*20+","+"file-"+"a"*20):
+            with self.assertRaises(ValueError):validate_image_types(wrong,*ctx,images=images)
+        self.assertEqual(profile_file_choices(images+[images[0]]).__len__(),3)
+        self.assertEqual(profile_file_choices([dict(x,sha256="") for x in images]),())
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            for image in images:(root/image["name"]).write_bytes(b"firmware")
+            (root/"build.manifest").write_text("metadata")
+            retain_profile_files(root,(choices[1],),images)
+            remaining=sorted(p.name for p in root.iterdir())
+            self.assertEqual(remaining,["build.manifest",images[0]["name"]] if choices[1]=="file-"+"b"*20 else
+                             ["build.manifest",next(i["name"] for i in images if i["sha256"][:20]==choices[1][5:])])
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            (root/images[1]["name"]).write_bytes(b"not selected")
+            with self.assertRaisesRegex(ValueError,"did not produce"):
+                retain_profile_files(root,("file-"+"b"*20,),images)
+            self.assertTrue((root/images[1]["name"]).exists())
+    def test_single_file_and_unsafe_names(self):
+        from image_selection import profile_file_choices
+        good={"type":"sysupgrade","name":"router-squashfs-sysupgrade.bin","sha256":"e"*64}
+        self.assertEqual(profile_file_choices([good]),("file-"+"e"*20,))
+        for name in ("../escape.bin","/etc/passwd","unsafe name.bin","firmware.exe"):
+            self.assertEqual(profile_file_choices([dict(good,name=name)]),())
+
 if __name__=="__main__":unittest.main()
