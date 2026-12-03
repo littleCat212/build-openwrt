@@ -14,7 +14,7 @@ def validate_additional_networks(value, settings=None):
     settings=settings or {}
     try:rows=json.loads(value)
     except (ValueError,TypeError):raise ValueError("Invalid additional interfaces")
-    if len(value)>2048 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
+    if len(value)>4096 or not isinstance(rows,list) or len(rows)>6:raise ValueError("Maximum six additional interfaces")
     ports=set();metrics={settings.get("wanMetric","10")} if settings.get("wanMode") not in (None,"none") else set();ranges=[];ranges6=[];result=[]
     def add_range6(ip,prefix):
         addr=ipv6_unicast(ip)
@@ -34,7 +34,7 @@ def validate_additional_networks(value, settings=None):
     if settings.get("lanIp"):add_range(settings["lanIp"],settings.get("lanPrefix","24"),True)
     if settings.get("wanMode")=="static" and settings.get("wanIp"):add_range(settings["wanIp"],settings["wanPrefix"],False)
     for r in rows:
-        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute","ipv6Mode","dns6","dhcpv6","zone") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
+        if not isinstance(r,dict) or any(k not in ("role","port","proto","ip","prefix","gateway","dhcp","metric","mtu","mac","dns","dhcpStart","dhcpLimit","dhcpLease","pd","ra","defaultRoute","ipv6Mode","dns6","dhcpv6","zone","raFlags","raSlaac","raDns","raLifetime","raPreference","dhcpv6Assignall") or not isinstance(v,str) for k,v in r.items()) or r.get("role") not in ("lan","wan") or not re.fullmatch(r"eth(?:[2-9]|[12][0-9]|3[01])",r.get("port","")) or r["port"] in ports:raise ValueError("Use distinct Ethernet ports eth2-eth31")
         ports.add(r["port"])
         opts={}
         if "zone" in r:
@@ -52,7 +52,7 @@ def validate_additional_networks(value, settings=None):
         if r["role"]=="lan":
             if r.get("proto")!="static" or r.get("dhcp") not in ("0","1") or r.get("gateway") or r.get("metric") or not r.get("ip") or r.get("prefix") not in CONFIG["netmasks"]:raise ValueError("Additional LAN requires IP, prefix and DHCP setting")
             net=add_range(r["ip"],r["prefix"],True)
-            if any(r.get(k) for k in ("pd","defaultRoute","ipv6Mode","dns6")):raise ValueError("Invalid LAN setting")
+            if any(r.get(k) for k in ("pd","defaultRoute","ipv6Mode")):raise ValueError("Invalid LAN setting")
             if r.get("ra"):
                 if r["ra"] not in ("0","1"):raise ValueError("Invalid LAN IPv6 setting")
                 if r["ra"]=="1" and settings.get("ipv6Routing")=="off":raise ValueError("Enable IPv6 routing for LAN RA")
@@ -61,6 +61,19 @@ def validate_additional_networks(value, settings=None):
                 if r["dhcpv6"] not in ("0","1") or r["dhcpv6"]=="1" and r.get("ra")!="1":
                     raise ValueError("LAN DHCPv6 requires router advertisements")
                 opts["dhcpv6"]=r["dhcpv6"]
+            extra6=("raFlags","raSlaac","raDns","raLifetime","raPreference","dhcpv6Assignall","dns6")
+            if any(k in r for k in extra6) and r.get("ra")!="1":raise ValueError("Advanced IPv6 settings require LAN router advertisements")
+            for key,choices in {"raFlags":("managed-config","other-config","none"),"raSlaac":("0","1"),"raDns":("0","1"),"raLifetime":("0","900","1800","2700"),"raPreference":("low","medium","high"),"dhcpv6Assignall":("0","1")}.items():
+                if key in r:
+                    if r[key] not in choices:raise ValueError("Invalid LAN IPv6 "+key)
+                    opts[key]=r[key]
+            if (r.get("raFlags") in ("managed-config","other-config") and r.get("dhcpv6")!="1" or r.get("raFlags")=="none" and r.get("dhcpv6")=="1"):raise ValueError("RA flags conflict with DHCPv6 mode")
+            if "dhcpv6Assignall" in r and r.get("dhcpv6")!="1":raise ValueError("DHCPv6 address assignment requires DHCPv6 server")
+            if r.get("dns6"):
+                servers=r["dns6"].split()
+                if len(servers)>4:raise ValueError("Maximum four IPv6 DNS servers")
+                for ip in servers:ipv6_unicast(ip)
+                opts["dns6"]=" ".join(dict.fromkeys(servers))
             if r["dhcp"]=="1":
                 if r.get("dns"):
                     servers=r["dns"].split()
@@ -301,6 +314,10 @@ def validate_settings(raw):
         out["additionalNetworks"]=validate_additional_networks(out["additionalNetworks"],out)
     else:out.pop("additionalNetworks",None)
     if out.get("lanDhcpv6")=="1" and out.get("lanIPv6")!="1":raise ValueError("LAN DHCPv6 requires router advertisements")
+    if out.get("lanIPv6")!="1" and any(out.get(k) for k in ("lanRaFlags","lanRaSlaac","lanRaDns","lanRaLifetime","lanRaPreference","lanDhcpv6Assignall","lanDns6")):raise ValueError("Advanced IPv6 options require router advertisements")
+    if out.get("lanRaFlags") in ("managed-config","other-config") and out.get("lanDhcpv6")!="1" or out.get("lanRaFlags")=="none" and out.get("lanDhcpv6")=="1":raise ValueError("RA flags conflict with DHCPv6 mode")
+    if out.get("lanDhcpv6Assignall") and out.get("lanDhcpv6")!="1":raise ValueError("DHCPv6 address assignment requires DHCPv6 server")
+    if out.get("dhcpDns") and out.get("dhcpEnabled")!="1":raise ValueError("DHCPv4 DNS requires enabled DHCPv4 server")
     if out.get("hotspots"):out["hotspots"]=validate_hotspots(out["hotspots"],out)
     else:out.pop("hotspots",None)
     if raw.get("hotspotKeys"):out["hotspotKeys"]=validate_hotspot_keys(raw["hotspotKeys"],out)
@@ -375,14 +392,27 @@ def validate_feature_packages(settings,selected):
 
 def set_value(key,value):return "uci -q set "+shlex.quote(key+"="+value)
 
-def lan_ra_commands(section, dhcpv6):
+def lan_ra_commands(section, dhcpv6, advanced=None):
+    advanced=advanced or {}
     commands=[set_value(section+".ra","server"),
               set_value(section+".dhcpv6","disabled" if dhcpv6=="0" else "server")]
-    if dhcpv6 is None:return commands
-    flags=("managed-config","other-config") if dhcpv6=="1" else ("none",)
-    return [*commands,set_value(section+".ra_slaac","1"),
-            "{ uci -q delete "+shlex.quote(section+".ra_flags")+" || true; }",
-            *["uci -q add_list "+shlex.quote(section+".ra_flags="+flag) for flag in flags]]
+    if dhcpv6 is not None:
+        flags=("managed-config","other-config") if dhcpv6=="1" else ("none",)
+        commands.extend([set_value(section+".ra_slaac","1"),
+            "uci -q delete "+shlex.quote(section+".ra_flags")+" || true",
+            *["uci -q add_list "+shlex.quote(section+".ra_flags="+flag) for flag in flags]])
+    selected=advanced.get("raFlags")
+    if selected:
+        flags=("managed-config","other-config") if selected=="managed-config" else (selected,)
+        commands.extend(["uci -q delete "+shlex.quote(section+".ra_flags")+" || true",
+            *["uci -q add_list "+shlex.quote(section+".ra_flags="+flag) for flag in flags]])
+    for key,uci in (("raSlaac","ra_slaac"),("raDns","ra_dns"),("raLifetime","ra_lifetime"),
+                    ("raPreference","ra_preference"),("dhcpv6Assignall","dhcpv6_assignall")):
+        if key in advanced and advanced[key]!="":commands.append(set_value(section+"."+uci,advanced[key]))
+    if advanced.get("dns6"):
+        commands.append("uci -q delete "+shlex.quote(section+".dns")+" || true")
+        commands.extend("uci -q add_list "+shlex.quote(section+".dns="+ip) for ip in advanced["dns6"].split())
+    return commands
 
 def additional_network_commands(settings):
     """Only use unassigned, existing physical Ethernet ports; never move upstream ports."""
@@ -481,7 +511,7 @@ def additional_network_commands(settings):
                 put(base+".ip6assign","64")
                 if r["dhcp"]=="0":
                     put("dhcp."+name,"dhcp");put("dhcp."+name+".interface",name);put("dhcp."+name+".ignore","1");put("dhcp."+name+".dhcpv4","disabled")
-                cmds.extend(lan_ra_commands("dhcp."+name,r.get("dhcpv6")))
+                cmds.extend(lan_ra_commands("dhcp."+name,r.get("dhcpv6"),r))
                 put("dhcp."+name+".ndp","disabled")
             elif r["dhcp"]=="1":
                 for opt in ("ra","dhcpv6","ndp"):put("dhcp."+name+"."+opt,"disabled")
@@ -681,6 +711,9 @@ def overlay_customization(overlay,settings):
         skip_message="WAN settings skipped: compatible upstream interface missing" if mode and mode!="none" else None
         block(condition,wan,"network",skip_message)
     dhcp=opts("dhcp.lan",{"dhcpLease":"leasetime"})
+    if settings.get("dhcpDns"):
+        dhcp+=["uci -q delete dhcp.lan.dhcp_option || true",
+            *["uci -q add_list "+shlex.quote("dhcp.lan.dhcp_option=6,"+",".join(settings["dhcpDns"].split()))]]
     if "dhcpEnabled" in settings:
         enabled=settings["dhcpEnabled"]=="1"
         dhcp.append(set_value("dhcp.lan.ignore","0" if enabled else "1"))
@@ -690,7 +723,9 @@ def overlay_customization(overlay,settings):
     if dhcp:block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ]',dhcp,"dhcp")
     existing("dhcp.@dnsmasq[0]",opts("dhcp.@dnsmasq[0]",{"dnsRebind":"rebind_protection","dnsDnssec":"dnssec"}),"dhcp")
     if "lanIPv6" in settings:
-        commands=lan_ra_commands("dhcp.lan",settings.get("lanDhcpv6")) if settings["lanIPv6"]=="1" else [
+        advanced=dict((name,settings.get("lan"+name[0].upper()+name[1:],"")) for name in ("raFlags","raSlaac","raDns","raLifetime","raPreference","dhcpv6Assignall"))
+        advanced["dns6"]=settings.get("lanDns6","")
+        commands=lan_ra_commands("dhcp.lan",settings.get("lanDhcpv6"),advanced) if settings["lanIPv6"]=="1" else [
             set_value("dhcp.lan."+option,"disabled") for option in ("ra","dhcpv6","ndp")]
         block('[ "$(uci -q get dhcp.lan.interface || true)" = lan ] && [ -x /usr/sbin/odhcpd ]',commands,"dhcp")
     if settings.get("wanMetric") and mode!="none":

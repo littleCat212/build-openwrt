@@ -204,6 +204,13 @@
       "type": "lease",
       "placeholder": "12h"
     },
+    "dhcpDns": {
+      "group": "dhcp",
+      "label": "DHCPv4 advertised DNS servers",
+      "type": "ipv4list",
+      "max": 4,
+      "placeholder": "1.1.1.1"
+    },
     "wanDns": {
       "group": "wanNetwork",
       "label": "WAN DNS servers (IPv4)",
@@ -246,6 +253,77 @@
         "1": "Enable",
         "0": "Disable"
       }
+    },
+    "lanRaFlags": {
+      "group": "ipv6",
+      "label": "RA address configuration flags",
+      "type": "enum",
+      "options": {
+        "": "Automatic (from DHCPv6 mode)",
+        "managed-config": "Stateful addresses (M + O flags)",
+        "other-config": "Stateless information (O flag)",
+        "none": "SLAAC only (no M/O flags)"
+      }
+    },
+    "lanRaSlaac": {
+      "group": "ipv6",
+      "label": "IPv6 SLAAC",
+      "type": "enum",
+      "options": {
+        "": "Upstream default (enabled)",
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "lanRaDns": {
+      "group": "ipv6",
+      "label": "Advertise DNS through RA (RDNSS)",
+      "type": "enum",
+      "options": {
+        "": "Upstream default (enabled)",
+        "1": "Enable",
+        "0": "Disable"
+      }
+    },
+    "lanRaLifetime": {
+      "group": "ipv6",
+      "label": "RA default router lifetime",
+      "type": "enum",
+      "options": {
+        "": "Upstream default",
+        "0": "No IPv6 default route",
+        "900": "15 min",
+        "1800": "30 min",
+        "2700": "45 min"
+      }
+    },
+    "lanRaPreference": {
+      "group": "ipv6",
+      "label": "IPv6 router preference",
+      "type": "enum",
+      "options": {
+        "": "Upstream default",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
+    },
+    "lanDhcpv6Assignall": {
+      "group": "ipv6",
+      "label": "DHCPv6 address assignment",
+      "type": "enum",
+      "options": {
+        "": "Upstream default",
+        "1": "All viable addresses",
+        "0": "Preferred address only"
+      }
+    },
+    "lanDns6": {
+      "group": "ipv6",
+      "label": "IPv6 DNS advertised to clients",
+      "type": "ipv6list",
+      "max": 4,
+      "placeholder": "2001:4860:4860::8888"
     },
     "wanPrefixDelegation": {
       "group": "ipv6",

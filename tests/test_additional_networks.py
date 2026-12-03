@@ -6,6 +6,78 @@ LAN={"role":"lan","port":"eth2","proto":"static","ip":"192.168.20.1","prefix":"2
 WAN={"role":"wan","port":"eth3","proto":"static","ip":"192.168.99.2","prefix":"24","gateway":"192.168.99.1","metric":"100"}
 def settings(rows):return {"networkRole":"router","lanIp":"192.168.2.1","lanPrefix":"24","additionalNetworks":json.dumps(rows)}
 class AdditionalNetworks(unittest.TestCase):
+    def test_main_lan_dhcp4_and_dhcp6_independent(self):
+        common={"lanIp":"192.168.2.1","lanPrefix":"24"}
+        modes=[
+            ({"dhcpEnabled":"0","lanIPv6":"1","lanDhcpv6":"1"},
+             ("dhcp.lan.ignore=1","dhcp.lan.dhcpv4=disabled","dhcp.lan.ra=server","dhcp.lan.dhcpv6=server")),
+            ({"dhcpEnabled":"1","dhcpStart":"100","dhcpLimit":"50","dhcpLease":"12h","lanIPv6":"0","lanDhcpv6":"0"},
+             ("dhcp.lan.ignore=0","dhcp.lan.ra=disabled","dhcp.lan.dhcpv6=disabled")),
+        ]
+        for option,required in modes:
+            s=validate_settings({**common,**option})
+            with self.subTest(option=option),tempfile.TemporaryDirectory() as tmp:
+                path=overlay_customization(Path(tmp),s)
+                script=path.read_text()
+                for key in required:self.assertIn(key,script)
+                if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+        for bad in (
+            {"dhcpEnabled":"0","dhcpStart":"100","lanIPv6":"1","lanDhcpv6":"1"},
+            {"dhcpEnabled":"1","lanIPv6":"0","lanDhcpv6":"1"}
+        ):
+            with self.assertRaises(ValueError):validate_settings({**common,**bad})
+    def test_main_lan_extended_dhcp_and_ra_uci(self):
+        common={"lanIp":"192.168.2.1","lanPrefix":"24","dhcpEnabled":"1","dhcpDns":"9.9.9.9 1.1.1.1",
+                "lanIPv6":"1","lanDhcpv6":"1","lanRaFlags":"managed-config","lanRaSlaac":"0",
+                "lanRaDns":"0","lanRaLifetime":"900","lanRaPreference":"high","lanDhcpv6Assignall":"0",
+                "lanDns6":"2001:4860:4860::8888"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),validate_settings(common));script=path.read_text()
+            for expected in ("dhcp.lan.dhcp_option=6,9.9.9.9,1.1.1.1",
+                             "dhcp.lan.ra_flags=managed-config","dhcp.lan.ra_flags=other-config",
+                             "dhcp.lan.ra_slaac=0","dhcp.lan.ra_dns=0","dhcp.lan.ra_lifetime=900",
+                             "dhcp.lan.ra_preference=high","dhcp.lan.dhcpv6_assignall=0",
+                             "dhcp.lan.dns=2001:4860:4860::8888","uci commit dhcp"):
+                self.assertIn(expected,script)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+        slaac={**common,"dhcpEnabled":"0","dhcpDns":"","lanDhcpv6":"0",
+               "lanRaFlags":"none","lanDhcpv6Assignall":"","lanRaSlaac":"1"}
+        script=overlay_customization(Path(tempfile.mkdtemp()),validate_settings(slaac)).read_text()
+        self.assertIn("dhcp.lan.ignore=1",script)
+        self.assertIn("dhcp.lan.dhcpv6=disabled",script)
+        self.assertIn("dhcp.lan.ra_flags=none",script)
+        for invalid in ({"dhcpEnabled":"0","dhcpDns":"9.9.9.9"},
+                        {"lanIPv6":"0","lanDhcpv6":"0","lanRaSlaac":"0"},
+                        {"lanDhcpv6":"0","lanRaFlags":"managed-config"},
+                        {"lanDhcpv6":"1","lanRaFlags":"none"},
+                        {"lanDhcpv6":"0","lanDhcpv6Assignall":"0"},
+                        {"lanRaLifetime":"500000"}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                validate_settings({**common,**invalid})
+
+    def test_additional_lan_extended_ra_and_dns6_uci(self):
+        extra={**LAN,"zone":"guest","ra":"1","dhcpv6":"1","dns":"9.9.9.9",
+               "dns6":"2001:4860:4860::8888","raFlags":"other-config","raSlaac":"0",
+               "raDns":"0","raLifetime":"1800","raPreference":"low","dhcpv6Assignall":"0"}
+        verified=validate_settings(settings([extra]))
+        self.assertEqual(json.loads(verified["additionalNetworks"])[0],extra)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=overlay_customization(Path(tmp),verified)
+            script=path.read_text()
+            for expected in ("dhcp.rwlan2.dhcp_option=6,9.9.9.9",
+                             "dhcp.rwlan2.ra_flags=other-config","dhcp.rwlan2.ra_slaac=0",
+                             "dhcp.rwlan2.ra_dns=0","dhcp.rwlan2.ra_lifetime=1800",
+                             "dhcp.rwlan2.ra_preference=low","dhcp.rwlan2.dhcpv6_assignall=0",
+                             "dhcp.rwlan2.dns=2001:4860:4860::8888","firewall.rwg2_dhcp6.dest_port=547"):
+                self.assertIn(expected,script)
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+        for invalid in ({**extra,"ra":"0"}, {**extra,"dhcpv6":"0"},
+                        {**extra,"raFlags":"none"},{**extra,"dns6":"8.8.8.8"},
+                        {**extra,"raLifetime":"99999"},
+                        {**extra,"dhcpv6":"0","raFlags":"none","dhcpv6Assignall":"0"}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                validate_settings(settings([invalid]))
+
     def test_guest_zone(self):
         guest={**LAN,"zone":"guest","ra":"1","dhcpv6":"1"}
         normalized=validate_settings(settings([guest,WAN]))
