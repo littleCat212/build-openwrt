@@ -281,12 +281,11 @@ def validate_settings(raw):
     if value:=raw.get("wwanPsk"):
         if not re.fullmatch(r"[a-f0-9]{64}",value):raise ValueError("Invalid WWAN key")
         out["wwanPsk"]=value
-    if out.get("lanGateway"):
+    if out.get("lanGateway") and out.get("networkRole") not in ("side","ap"):
         if not out.get("lanIp"):raise ValueError("LAN gateway requires a static LAN address")
         n=ipaddress.IPv4Network(f"{out['lanIp']}/{out['lanPrefix']}",strict=False);g=ipaddress.IPv4Address(out["lanGateway"])
         if g not in n or g in (n.network_address,n.broadcast_address,ipaddress.IPv4Address(out["lanIp"])):raise ValueError("LAN gateway must be a distinct host in the LAN subnet")
-    if out.get("lanDns") and not out.get("lanGateway"):raise ValueError("LAN upstream DNS requires a LAN gateway")
-    if out.get("networkRole") in ("side","ap") and (not out.get("lanGateway") or out.get("wanMode")!="none" or out.get("dhcpEnabled")!="0" or out.get("lanIPv6")!="0"):raise ValueError("Side router and access point require LAN gateway, disabled WAN, DHCP and LAN IPv6 advertisements")
+    if out.get("networkRole") in ("side","ap") and (out.get("wanMode")!="none" or out.get("dhcpEnabled")!="0" or out.get("lanIPv6")!="0"):raise ValueError("Side router and access point use DHCP for the upstream gateway and require WAN, DHCP server and LAN IPv6 advertisements to be off")
     if out.get("wanMode")=="static6":
         if not all(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")) or ipv6_unicast(out["wanIPv6"])==ipv6_unicast(out["wanIPv6Gateway"]):raise ValueError("Static IPv6 requires address, prefix and distinct gateway")
     elif any(out.get(k) for k in ("wanIPv6","wanIPv6Prefix","wanIPv6Gateway")):raise ValueError("Select Static IPv6 before entering IPv6 addresses")
@@ -677,7 +676,46 @@ def overlay_customization(overlay,settings):
         title=theme.removeprefix("luci-theme-")
         lines.extend(["if uci -q get luci.main >/dev/null; then", "  theme_path=$(uci -q show luci.themes | sed -n " + shlex.quote("s/^luci\\.themes\\.[^=]*='\\(\\/luci-static\\/"+title+"\\)'$/\\1/p") + " | head -n 1)","  if [ -n \"$theme_path\" ] && [ -d \"/www$theme_path\" ]; then",'    uci -q set "luci.main.mediaurlbase=$theme_path"',"    uci commit luci","  else","    rustwrt_log 'Requested LuCI theme mapping unavailable; retaining upstream theme'","  fi","fi"])
     existing("network.lan",opts("network.lan",{"lanMtu":"mtu"}),"network")
-    if settings.get("lanGateway"):
+    if settings.get("networkRole") in ("side","ap"):
+        uplink=[
+            "uci -q delete network.lan.gateway || true",
+            "uci -q delete network.lan.dns || true",
+            "lan_uplink_device=$(uci -q get network.lan.device || true)",
+            'if [ -n "$lan_uplink_device" ]; then',
+            '  lan_uplink_link_option=device',
+            'else',
+            '  lan_uplink_link_option=ifname',
+            '  if [ "$(uci -q get network.lan.type || true)" = bridge ]; then',
+            '    lan_uplink_device=br-lan',
+            '  else',
+            '    lan_uplink_device=$(uci -q get network.lan.ifname || true)',
+            '  fi',
+            'fi',
+            'if [ -n "$lan_uplink_device" ]; then',
+            '  uci -q delete network.lan_uplink || true',
+            '  uci set network.lan_uplink=interface',
+            '  uci set "network.lan_uplink.$lan_uplink_link_option=$lan_uplink_device"',
+            '  uci set network.lan_uplink.proto=dhcp',
+            '  uci set network.lan_uplink.defaultroute=1',
+            '  uci set network.lan_uplink.peerdns=' + ("0" if settings.get("lanDns") else "1"),
+            '  uci -q delete network.lan_uplink.dns || true',
+        ]
+        if settings.get("lanDns"):
+            uplink += ["uci -q add_list "+shlex.quote("network.lan_uplink.dns="+x) for x in settings["lanDns"].split()]
+        uplink += [
+            r'  for zone in $(uci -q show firewall | sed -n "s/^firewall\.\([^=]*\)=zone$/\1/p"); do',
+            '    if [ "$(uci -q get "firewall.$zone.name" || true)" = lan ]; then',
+            '      uci -q del_list "firewall.$zone.network=lan_uplink" || true',
+            '      uci -q add_list "firewall.$zone.network=lan_uplink"',
+            '      uci commit firewall',
+            '    fi',
+            '  done',
+            "else",
+            "  rustwrt_log 'LAN DHCP uplink skipped: LAN device could not be resolved' || true",
+            "fi",
+        ]
+        block('[ -f /etc/config/network ]',uplink,"network")
+    elif settings.get("lanGateway"):
         commands=[set_value("network.lan.gateway",settings["lanGateway"])]
         if settings.get("lanDns"):
             commands+=["uci -q delete network.lan.dns || true"]+["uci -q add_list "+shlex.quote("network.lan.dns="+x) for x in settings["lanDns"].split()]

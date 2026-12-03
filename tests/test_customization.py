@@ -103,14 +103,19 @@ class CustomizationTests(unittest.TestCase):
             self.assertIn("network.wan6.proto=none",s)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(p)],check=True)
     def test_network_roles_and_bundles(self):
-        good={"lanIp":"192.168.2.2","lanPrefix":"24","lanGateway":"192.168.2.1","lanDns":"1.1.1.1","networkRole":"side","dhcpEnabled":"0","wanMode":"none","lanIPv6":"0"}
+        good={"lanIp":"192.168.2.2","lanPrefix":"24","lanDns":"1.1.1.1","networkRole":"side","dhcpEnabled":"0","wanMode":"none","lanIPv6":"0"}
         self.assertEqual(validate_settings(good),good)
-        for bad in ({"lanGateway":"192.168.3.1"},{"lanGateway":"192.168.2.2"},{"dhcpEnabled":"1"},{"wanMode":"dhcp"},{"lanIPv6":"1"}):
+        self.assertEqual(validate_settings({**good,"lanGateway":"192.168.3.1"}),{**good,"lanGateway":"192.168.3.1"})
+        for bad in ({"dhcpEnabled":"1"},{"wanMode":"dhcp"},{"lanIPv6":"1"}):
             with self.assertRaises(ValueError):validate_settings({**good,**bad})
         with tempfile.TemporaryDirectory() as tmp:
-            text=overlay_customization(Path(tmp),good).read_text()
-            self.assertIn("network.lan.gateway=192.168.2.1",text)
-            self.assertIn("network.lan.dns=1.1.1.1",text)
+            path=overlay_customization(Path(tmp),good)
+            text=path.read_text()
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True)
+            self.assertIn("network.lan_uplink.proto=dhcp",text)
+            self.assertIn("network.lan_uplink.defaultroute=1",text)
+            self.assertIn("network.lan_uplink.dns=1.1.1.1",text)
+            self.assertNotIn("network.lan.gateway=192.168.2.1",text)
             self.assertIn("network.wan.proto=none",text)
             self.assertIn("dhcp.lan.ignore=1",text)
         validate_feature_packages({"dockerSupport":"1"},{"docker","dockerd"})
@@ -142,7 +147,9 @@ class CustomizationTests(unittest.TestCase):
         good={"lanIp":"192.168.8.1","lanPrefix":"24","wanMode":"static","wanIp":"192.168.100.2","wanPrefix":"24","wanGateway":"192.168.100.1","dhcpEnabled":"1","dhcpStart":"50","dhcpLimit":"100","dhcpLease":"12h","ntpServers":"pool.ntp.org time.cloudflare.com","logSize":"256","wanDns":"1.1.1.1 9.9.9.9","wanMac":"02:ab:cd:ef:00:01","wifiSsid":"RustWRT 'test' $HOME","wifiCountry":"VN","lanIPv6":"0","flowOffload":"1","packetSteering":"1","rootfsSize":"512","sshPort":"2222","theme":"luci-theme-bootstrap","httpsRedirect":"1","serviceUpnp":"0"}
         self.assertEqual(validate_settings(good),good)
         with tempfile.TemporaryDirectory() as tmp:
-            text=overlay_customization(Path(tmp),good).read_text();self.assertIn("network.wan.proto=static",text);self.assertIn("dhcp.lan.start=50",text);self.assertIn("dhcp.lan.limit=100",text);self.assertIn("firewall.@defaults[0].flow_offloading=1",text);self.assertIn("system.ntp.server=pool.ntp.org",text);self.assertIn("config_foreach rustwrt_ap wifi-iface",text);self.assertIn("/etc/init.d/miniupnpd disable",text)
+            path=overlay_customization(Path(tmp),good)
+            text=path.read_text()
+            if shutil.which("sh"):subprocess.run(["sh","-n",str(path)],check=True);self.assertIn("network.wan.proto=static",text);self.assertIn("dhcp.lan.start=50",text);self.assertIn("dhcp.lan.limit=100",text);self.assertIn("firewall.@defaults[0].flow_offloading=1",text);self.assertIn("system.ntp.server=pool.ntp.org",text);self.assertIn("config_foreach rustwrt_ap wifi-iface",text);self.assertIn("/etc/init.d/miniupnpd disable",text)
             if shutil.which("sh"):subprocess.run(["sh","-n",str(Path(tmp)/"etc/uci-defaults/99-z-rustwrt-customization")],check=True)
         for bad in [{**good,"wanGateway":"10.0.0.1"},{**good,"wanIp":"192.168.8.2","wanGateway":"192.168.8.254"},{**good,"dhcpStart":"1"},{**good,"dhcpLimit":"300"},{"dhcpStart":"1"},{"dhcpEnabled":"0","dhcpLease":"12h"},{"wifiSsid":"a\nb"},{"wifiCountry":"XX"},{"wanMac":"01:00:00:00:00:01"},{"ntpServers":"host;id"},{"wanMode":"pptp"},{"sshKey":"PRIVATE KEY"},{"logSize":"99999"},{"lanIp":"192.168.1.1","lanPrefix":"8"}]:
             with self.subTest(bad=bad),self.assertRaises(ValueError):validate_settings(bad)
