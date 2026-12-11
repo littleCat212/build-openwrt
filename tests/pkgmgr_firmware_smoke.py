@@ -1,6 +1,8 @@
 """Boot the real x86 image built with an empty caller package list; no transactions."""
 import gzip,json,re,select,shutil,subprocess,sys,time
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+from image_selection import write_raw_disk
 
 def wait_for(proc,pattern,log,timeout,repeat=None):
     data=b"";deadline=time.monotonic()+timeout
@@ -26,7 +28,7 @@ def main():
     candidates=[p for p in images.rglob("*.img.gz") if "efi" not in p.name]
     assert len(candidates)==1,candidates
     disk=output/"disk.raw"
-    with gzip.open(candidates[0],"rb") as src,disk.open("wb") as dst:shutil.copyfileobj(src,dst)
+    write_raw_disk(candidates[0],disk)
     checks={
         "entrypoint":"test -x /usr/sbin/rustwrt-pkgmgr",
         "version":"rustwrt-pkgmgr version",
