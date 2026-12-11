@@ -4,7 +4,7 @@ from safe_build_log import SafeBuildLog,append_event
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
-BASE="https://rustwrt-firmware-selector.pages.dev/api/build-runner"
+BASE="https://rustwrt.pages.dev/firmware/api/build-runner"
 ROOT=Path(__file__).resolve().parents[1]
 STATE=Path(os.environ["RUNNER_TEMP"])/"rustwrt-public-job"
 CHUNK=16*1024*1024
