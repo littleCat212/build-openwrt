@@ -1,0 +1,41 @@
+name: PKGMGR default firmware smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['24.10.8', '25.12.6']
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Linux regression tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: ImageBuilder and QEMU dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev zstd qemu-system-x86
+      - name: Build firmware with default packages and an empty package request
+        env:
+          FW_SOURCE: openwrt
+          FW_VERSION: ${{ matrix.version }}
+          FW_TARGET: x86/64
+          FW_PROFILE: generic
+          FW_PACKAGES: ''
+          FW_SETTINGS: '{"hostname":"PKGMGR-Audit"}'
+          FW_IMAGE_TYPES: ext4-bios
+        run: python3 tools/custom_image.py --output "$RUNNER_TEMP/pkgmgr-image"
+      - name: Verify installed packages in the manifest and booted firmware
+        run: python3 tests/pkgmgr_firmware_smoke.py "$RUNNER_TEMP/pkgmgr-image" "${{ matrix.version }}" "$RUNNER_TEMP/pkgmgr-boot"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pkgmgr-default-smoke-${{ matrix.version }}
+          path: ${{ runner.temp }}/pkgmgr-boot/
+          retention-days: 7

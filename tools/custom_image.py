@@ -5,6 +5,7 @@ from urllib.request import Request,urlopen
 from urllib.parse import urlsplit
 from catalog import load_config,get,safe,supported_version
 from rustwrt_feed import configure
+from pkgmgr_defaults import with_pkgmgr_defaults,validate_pkgmgr_selection
 from package_policy import validate_selection,profile_policy_defaults
 from branding import overlay_branding,export_images
 from kwrt_ext4 import enable_kwrt_ext4,require_ext4_images
@@ -127,10 +128,12 @@ def main():
     if image_types and not uses_ext4(image_types):
         settings.pop("rootfsAutoExpand",None);settings.pop("rootfsExpandSize",None)
     validate_kernel_pin(settings,metadata)
+    packages=with_pkgmgr_defaults(packages,source,version,target,metadata["arch_packages"])
     defaults=metadata.get("default_packages",[])+metadata["profiles"][profile].get("device_packages",[])
     phase("validation")
     validate_target_settings(settings,source,target)
     resolved=validate_selection(profile_policy_defaults(defaults,source,version,target),packages)
+    validate_pkgmgr_selection(resolved,source,version,target,metadata["arch_packages"])
     validate_feature_packages(settings,resolved)
     phase("source")
     name,digest=builder(get(base+"sha256sums"))

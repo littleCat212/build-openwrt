@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "description": "Default PKGMGR installation requires an exact firmware runtime and published native engine. Add targets only after build and VM/device acceptance.",
+  "targets": [
+    {
+      "source": "openwrt",
+      "version": "24.10.8",
+      "target": "x86/64",
+      "arch": "x86_64",
+      "format": "ipk",
+      "packages": [
+        "rustwrt-pkgmgr",
+        "rustwrt-pkgmgr-apk"
+      ]
+    },
+    {
+      "source": "openwrt",
+      "version": "25.12.6",
+      "target": "x86/64",
+      "arch": "x86_64",
+      "format": "apk",
+      "packages": [
+        "rustwrt-pkgmgr",
+        "rustwrt-pkgmgr-opkg"
+      ]
+    }
+  ]
+}
